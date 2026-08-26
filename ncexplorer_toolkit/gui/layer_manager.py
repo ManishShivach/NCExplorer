@@ -17,6 +17,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QDateTime
 from PyQt6.QtGui import QAction, QIcon
 
 from ..utils import regionmask
+from .extract_dialog import ExtractDialog
 from .mask_dialog import MaskDialog
 
 logger = logging.getLogger(__name__)
@@ -659,6 +660,17 @@ class LayerManager(QWidget):
             mask_action.triggered.connect(lambda: self.mask_by_polygon(layer_name))
             menu.addAction(mask_action)
 
+        # The mirror image of the mask entry: only a NetCDF layer has a time
+        # axis to walk, so only one offers to write a series out of it.
+        if self.is_netcdf_layer(layer_name):
+            menu.addSeparator()
+            extract_action = QAction("Extract Time Series…", self)
+            extract_action.setToolTip(
+                "Write a per-timestep statistic at a point or over a polygon to CSV"
+            )
+            extract_action.triggered.connect(lambda: self.extract_time_series(layer_name))
+            menu.addAction(extract_action)
+
         menu.addSeparator()
 
         # Rename action
@@ -697,6 +709,30 @@ class LayerManager(QWidget):
         except Exception as exc:
             logger.debug("Could not read polygons from '%s': %s", layer_name, exc)
             return False
+
+    def is_netcdf_layer(self, layer_name) -> bool:
+        """True when a layer still has an open dataset to extract a series from."""
+        record = self.canvas_record(layer_name)
+        if not record or record.get('type') != 'netcdf':
+            return False
+        return record.get('dataset') is not None
+
+    def extract_time_series(self, layer_name):
+        """Open the time-series extraction dialog for one NetCDF layer."""
+        if self.parent_window is None or not hasattr(self.parent_window, 'geo_canvas'):
+            QMessageBox.warning(self, "Not Available",
+                                "The map canvas is not available in the main window.")
+            return
+        if not self.is_netcdf_layer(layer_name):
+            QMessageBox.warning(self, "No Dataset",
+                                f"'{layer_name}' has no open NetCDF dataset to extract from.")
+            return
+
+        try:
+            ExtractDialog(self.parent_window, layer_name, self).exec()
+        except Exception as exc:
+            logger.error("Could not open the extract dialog: %s", exc, exc_info=True)
+            QMessageBox.critical(self, "Error", f"Could not open the extract dialog:\n{exc}")
 
     def mask_by_polygon(self, layer_name):
         """Open the masking dialog for one polygon layer."""
@@ -851,9 +887,18 @@ class LayerManager(QWidget):
         return parsed
 
     def on_layer_item_double_clicked(self, item):
-        """Open detailed info when a layer is double-clicked."""
+        """Extract a series from a NetCDF layer; show info for anything else.
+
+        A NetCDF layer's info is still one context-menu entry away, and nothing
+        else in the app pulls a whole time series out of one — which is what
+        makes it worth the gesture that costs the least.
+        """
         layer_name = item.data(Qt.ItemDataRole.UserRole)
-        if layer_name:
+        if not layer_name:
+            return
+        if self.is_netcdf_layer(layer_name):
+            self.extract_time_series(layer_name)
+        else:
             self.show_layer_info(layer_name)
 
     def zoom_to_layer(self, layer_name):
