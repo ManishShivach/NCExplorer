@@ -13,7 +13,7 @@ file.
 
 - **Author** — Manish Shivach (<iammanishshivach@gmail.com>)
 - **License** — MIT
-- **Repository** — <https://github.com/ManishShivach/NCproject>
+- **Repository** — <https://github.com/ManishShivach/NCExplorer>
 
 ---
 
@@ -156,11 +156,11 @@ without them.
 ## Quick start
 
 ```bash
-git clone https://github.com/ManishShivach/NCproject.git
+git clone https://github.com/ManishShivach/NCExplorer.git
 ```
 
 ```bash
-cd NCproject && python3.13 -m venv .venv && source .venv/bin/activate
+cd NCExplorer && python3.13 -m venv .venv && source .venv/bin/activate
 ```
 
 On Windows, activate with `.venv\Scripts\activate` instead.
