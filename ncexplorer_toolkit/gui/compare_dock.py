@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
 
 from ..geocanvas import colormaps
 from ..geocanvas.properties import LayerProperty, NetCDFProperties, find_case_insensitive_key
+from ..utils import cfvars
 from ..utils import regionmask
 from ..utils.logging_setup import redact_text
 from ..utils.tempfile_store import TempFileStore
@@ -465,7 +466,7 @@ class CompareDock(QDockWidget):
         if record is not None:
             dataset = record.get('dataset')
         if dataset is not None:
-            variables = list(dataset.data_vars)
+            variables = cfvars.field_variables(dataset)
 
         previous = variable_combo.currentText()
         variable_combo.blockSignals(True)

@@ -40,6 +40,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 from ..geocanvas.properties import find_case_insensitive_key
+from ..utils import cfvars
 from ..utils import regionmask
 
 logger = logging.getLogger(__name__)
@@ -680,8 +681,9 @@ class StatsDock(QDockWidget):
             candidate = None
         if candidate and candidate in dataset.data_vars:
             return candidate
-        names = list(dataset.data_vars)
-        return names[0] if names else None
+        # The first field, not the first data variable: a bounds array is not
+        # something to summarise.  See utils/cfvars.py.
+        return cfvars.primary_variable(dataset)
 
     def _time_dim(self, dataset, layer_name):
         try:

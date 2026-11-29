@@ -25,6 +25,71 @@ def _set_windows_app_id(author: str, name: str, version: str) -> None:
         logger.debug("Could not set the Windows AppUserModelID", exc_info=True)
 
 
+#: What ``--self-check`` imports, in the order the application imports it.
+#:
+#: Order is the whole point and not a tidy-up: the dylib collision this exists
+#: to catch only appears when pyproj is loaded *before* rasterio, because the
+#: two wheels vendor different PROJ builds under one install name and dyld
+#: hands the second importer the image the first one loaded. Importing the
+#: application's own window module first reproduces the real order; a list of
+#: third-party names in alphabetical order would not, and would pass on a
+#: bundle that cannot start.
+_SELF_CHECK_MODULES = (
+    "ncexplorer_toolkit.gui.main_window",
+    "ncexplorer_toolkit.geocanvas.canvas",
+    "ncexplorer_toolkit.geocanvas.kml_reader",
+    "rasterio",
+    "pyproj",
+    "fiona",
+    "geopandas",
+    "shapely.geometry",
+    "netCDF4",
+    "cartopy.crs",
+    "xarray",
+    "matplotlib.pyplot",
+    "scipy.spatial",
+)
+
+
+def _self_check() -> int:
+    """Import everything the application needs and say what failed.
+
+    ``--version`` returns before Qt, before the toolkit and before a single
+    native library is loaded, which is what let a bundle whose rasterio could
+    not be imported at all pass the build's smoke test and reach a user. The
+    failure was a missing symbol raised by dyld on ``import rasterio``:
+
+        Symbol not found: _internal_geod_init
+        Expected in: .../pyproj/__dot__dylibs/libproj.25.9.8.1.dylib
+
+    Nothing short of actually importing the stack detects that — the files on
+    disk were all present and all correct, and only the *order* of loading
+    exposed it. So this imports, rather than inspecting.
+
+    Every module is tried even after one fails, because the second failure is
+    usually the informative one: a single broken PROJ shows up again under
+    fiona and pyproj, and a list of three names says "shared library" where
+    one name says "rasterio is broken".
+    """
+    import importlib
+
+    failures: list[tuple[str, BaseException]] = []
+    for name in _SELF_CHECK_MODULES:
+        try:
+            importlib.import_module(name)
+        except BaseException as exc:                       # noqa: BLE001
+            failures.append((name, exc))
+            print(f"SELF-CHECK FAIL  {name}: {type(exc).__name__}: {exc}")
+
+    if failures:
+        print(f"SELF-CHECK FAILED ({len(failures)} of "
+              f"{len(_SELF_CHECK_MODULES)} modules could not be imported)")
+        return 1
+
+    print(f"SELF-CHECK OK ({len(_SELF_CHECK_MODULES)} modules imported)")
+    return 0
+
+
 def main():
     # Fast-path: --version / -V exits before Qt is touched.
     # Used by build.py's smoke-test to confirm the executable starts cleanly.
@@ -32,6 +97,12 @@ def main():
         from ncexplorer_toolkit import APP_NAME, __version__
         print(f"{APP_NAME} {__version__}")
         return 0
+
+    # The other half of the smoke test, and the half that would have caught a
+    # bundle whose native libraries collide. No QApplication is created: these
+    # are imports, and a windowed build has nowhere to show a dialog anyway.
+    if "--self-check" in sys.argv[1:]:
+        return _self_check()
 
     # Also before Qt, and for a stronger reason than --version's. This is
     # invoked by the Windows installer and by its RunOnce resume step, which

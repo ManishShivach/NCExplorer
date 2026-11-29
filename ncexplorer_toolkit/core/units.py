@@ -31,6 +31,7 @@ from typing import Dict, List, Optional, Sequence
 
 from .categories import UNIT_FAMILIES, operator_inputs
 from .fieldshape import check_fields
+from ..utils import cfvars
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +209,12 @@ def data_variables(path: str) -> List[str]:
     one this module exists for — what does the file actually hold, as against
     what the caller assumed. Most of the climate indices write *two* variables
     (``eca_cdd`` writes the index and a count of qualifying periods), while the
-    map draws ``data_vars[0]`` and says nothing about the rest.
+    map draws the first of them and says nothing about the rest.
+
+    Fields only (utils/cfvars.py): CF bookkeeping is not something the user
+    chose between.  Announcing ``timmean``'s output as "2 variables: TIME_bnds,
+    RAINFALL" described a choice that does not exist and named the one that
+    cannot be drawn first.
     """
     try:
         import xarray as xr
@@ -217,7 +223,7 @@ def data_variables(path: str) -> List[str]:
 
     try:
         with xr.open_dataset(path, decode_times=False) as dataset:
-            return [str(name) for name in dataset.data_vars]
+            return cfvars.field_variables(dataset)
     except Exception:
         logger.debug("Could not list variables in %s", path, exc_info=True)
         return []
@@ -281,15 +287,13 @@ def result_shape(path: str) -> ResultShape:
 
     try:
         with xr.open_dataset(path, decode_times=False) as dataset:
-            names = tuple(str(name) for name in dataset.data_vars)
+            names = tuple(cfvars.field_variables(dataset))
 
-            points = None
-            for lon_name, lat_name in (("lon", "lat"), ("longitude", "latitude"),
-                                       ("x", "y"), ("X", "Y")):
-                if lon_name in dataset.sizes and lat_name in dataset.sizes:
-                    points = int(dataset.sizes[lon_name]) * int(dataset.sizes[lat_name])
-                    break
-            else:
+            # The horizontal axes by CF attribute rather than by name, so a
+            # file spelling them LONGITUDE/LATITUDE is not read as having no
+            # spatial extent at all — see utils/cfvars.py.
+            points = cfvars.horizontal_points(dataset)
+            if points is None:
                 # An unstructured grid names one horizontal dimension, not two.
                 for cell_name in ("ncells", "cell", "nod2", "location"):
                     if cell_name in dataset.sizes:
@@ -605,7 +609,7 @@ def _looks_like_mask(dataset, np) -> Optional[bool]:
     100000 values — because this runs before a click and a full scan of a
     multi-gigabyte file to produce a *warning* is the wrong trade.
     """
-    names = list(dataset.data_vars)
+    names = cfvars.field_variables(dataset)
     if not names:
         return None
     try:

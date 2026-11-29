@@ -194,24 +194,41 @@ def test_core_vector_formats_load(vectors, name):
 
 
 @pytest.mark.parametrize("name", ["t.kml", "t.kmz"])
-def test_kml_family_loads_or_says_it_cannot(vectors, name):
-    """Passes either way — but never with GDAL's wording.
+def test_kml_family_loads(vectors, name):
+    """Unconditionally, which is the point of geocanvas/kml_reader.py.
 
-    KML needs pyogrio, which the packaged build excludes, so both outcomes are
-    legitimate. What is not legitimate is failing with "not recognized as being
-    in a supported file format", which tells a user nothing.
+    This used to pass either way: KML needs pyogrio, the packaged build
+    excludes it, and the test accepted a refusal as long as the refusal named
+    the package. That made the assertion weaker than the user's experience —
+    the refusal told somebody holding an application bundle to pip-install
+    into it. KML and KMZ are now read without a GDAL driver, so there is only
+    one legitimate outcome and this asserts it.
     """
     fmt = formats.format_for(vectors / name)
-    available, _ = formats.availability(fmt)
+    assert formats.availability(fmt) == (True, "")
 
-    if available:
-        gdf, groups = vector_io.open_vector(vectors / name)
-        assert len(gdf) == 2
-        assert set(groups) == {"points"}
-    else:
-        with pytest.raises(vector_io.VectorFormatUnavailable) as excinfo:
-            vector_io.open_vector(vectors / name)
-        assert "pyogrio" in str(excinfo.value)
+    gdf, groups = vector_io.open_vector(vectors / name)
+    assert len(gdf) == 2
+    assert set(groups) == {"points"}
+
+
+@pytest.mark.parametrize("name", ["t.kml", "t.kmz"])
+def test_kml_family_loads_without_any_gdal_kml_driver(vectors, name, monkeypatch):
+    """The packaged app's situation, forced: fiona's driver table, no KML.
+
+    A source checkout usually has pyogrio, so without this the fallback path
+    is never the one exercised and the bug this fixes would come back
+    unnoticed at the next freeze.
+    """
+    monkeypatch.setattr(
+        formats, "vector_drivers",
+        lambda: frozenset({"ESRI Shapefile", "GeoJSON", "GPKG", "GPX", "GML"}))
+
+    assert vector_io._builtin_kml(vectors / name)
+    gdf, groups = vector_io.open_vector(vectors / name)
+    assert len(gdf) == 2
+    assert set(groups) == {"points"}
+    assert gdf.crs.to_epsg() == 4326
 
 
 def test_mixed_geometry_keeps_every_feature(vectors):
@@ -364,6 +381,10 @@ def test_ungeoreferenced_raster_extent_is_not_inverted(rasters):
 @pytest.mark.parametrize("fixture,name", [
     ("vectors", "t.shp"), ("vectors", "t.geojson"), ("vectors", "t.gml"),
     ("vectors", "t.gpkg"), ("vectors", "tracks.gpx"),
+    # KML and KMZ were left out of this list while their availability depended
+    # on whether pyogrio happened to be installed. geocanvas/kml_reader.py
+    # removed that condition, so they belong here with the rest.
+    ("vectors", "t.kml"), ("vectors", "t.kmz"),
     ("rasters", "t.tif"), ("rasters", "t.dem"), ("rasters", "t.dat"),
     ("rasters", "t.rst"), ("rasters", "multi.h5"),
 ])

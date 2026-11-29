@@ -1461,3 +1461,269 @@ def test_a_toggled_checkbox_outlives_the_form_it_rebuilds(qapp, real_file):
         assert not sip.isdeleted(keep)
     finally:
         window.close()
+
+
+# ---------------------------------------------------------------------------
+# An operator typed into the global-options field
+#
+# CDO takes global options between the binary and the operator name, and takes
+# a *chained* operator as an operand after it. The two positions look alike —
+# ``-f`` and ``-gec,1`` are both a dash and a word — and are not
+# interchangeable, so the field invites exactly one mistake. What CDO says
+# about it describes its own parser:
+#
+#     cdo -gec,1 ifthen in.nc in.nc out.nc
+#                ^ Operator cannot be assigned.
+#        Reason:
+#          No Operators with missing input left.
+#
+# Measured on CDO 2.6.6. These pin the explanation that replaces it.
+# ---------------------------------------------------------------------------
+def test_a_chained_operator_in_the_options_field_is_an_error(real_file):
+    graph = ModelGraph()
+    source = graph.add(SOURCE, path=real_file)
+    node = graph.add(OPERATOR, operator="ifthen", options=("-gec,1",))
+    other = graph.add(SOURCE, path=real_file)
+    graph.connect(source.id, 0, node.id, 0)
+    graph.connect(other.id, 0, node.id, 1)
+
+    messages = [issue.message for issue in _errors(graph)]
+    assert any("-gec,1 is an operator, not a global option" in m
+               for m in messages)
+    # It has to say what to build instead, not only what is wrong.
+    assert any("cdo ifthen -gec,1" in m for m in messages)
+
+
+def test_the_message_is_one_paragraph(real_file):
+    """The issue list is a QListWidget; a message with blank lines runs on."""
+    graph = ModelGraph()
+    source = graph.add(SOURCE, path=real_file)
+    node = graph.add(OPERATOR, operator="gec", options=("-timmean",))
+    graph.connect(source.id, 0, node.id, 0)
+
+    for issue in _errors(graph):
+        assert "\n" not in issue.message
+
+
+@pytest.mark.parametrize("options", [
+    ("-f", "nc"),
+    ("-z", "zip"),
+    ("-b", "F32"),
+    ("--timestat_date", "last"),
+    ("-O",),
+    ("-p",),
+    (),
+])
+def test_real_global_options_are_left_alone(real_file, options):
+    """The common case, and the one this check must not disturb.
+
+    Every short CDO option is one character and the shortest operator name is
+    three, so nothing here can be mistaken for a chain; the long options are
+    excluded by their second dash, which is what keeps ``--sortname`` — an
+    option that is also an operator name — out of the net.
+    """
+    graph = ModelGraph()
+    source = graph.add(SOURCE, path=real_file)
+    node = graph.add(OPERATOR, operator="timmean", options=options)
+    sink = graph.add(SINK, path="/tmp/out.nc")
+    graph.connect(source.id, 0, node.id, 0)
+    graph.connect(node.id, 0, sink.id, 0)
+
+    assert not [issue for issue in _errors(graph)
+                if "global option" in issue.message]
+
+
+def test_sortname_is_an_option_here_not_a_chained_operator(real_file):
+    """``--sortname`` is both a CDO option and an operator name.
+
+    CDO's parser matches the option first — see ``_OPTION_SHADOWED_OPERATORS``
+    in core/nc_integration.py — so a token spelling it is an option whatever
+    the operator table says, and flagging it would refuse a valid command.
+    """
+    graph = ModelGraph()
+    source = graph.add(SOURCE, path=real_file)
+    node = graph.add(OPERATOR, operator="timmean", options=("--sortname",))
+    graph.connect(source.id, 0, node.id, 0)
+
+    assert not [issue for issue in _errors(graph)
+                if "global option" in issue.message]
+
+
+def test_the_inspector_says_so_under_the_options_field(qapp, real_file):
+    """The correction belongs under the box the user is still looking at.
+
+    The issue list at the bottom of the dock carries it too, but this is the
+    one options mistake that looks right while you are typing it — ``-gec,1``
+    is spelled exactly as CDO spells a chained operator — so finding out means
+    reading a list somewhere else about a field you have already left.
+    """
+    from PyQt6.QtWidgets import QLabel
+
+    from ncexplorer_toolkit.gui.main_window import NCExplorerOperatorGUI
+
+    window = NCExplorerOperatorGUI()
+    try:
+        dock = window.model_builder
+        source = dock.canvas.graph.add(SOURCE, path=real_file)
+        node = dock.canvas.add_operator("timmean")
+        dock.canvas.graph.connect(source.id, 0, node.id, 0)
+
+        dock.canvas.graph.update_node(node.id, options=("-f", "nc"))
+        dock.parameters.show_node(node.id)
+        assert not [label for label in dock.parameters.findChildren(QLabel)
+                    if "not a global option" in label.text()]
+
+        dock.canvas.graph.update_node(node.id, options=("-gec,1",))
+        dock.parameters.show_node(node.id)
+        notes = [label for label in dock.parameters.findChildren(QLabel)
+                 if "not a global option" in label.text()]
+        assert notes, "the options field should explain the chained operator"
+        assert "cdo timmean -gec,1" in notes[0].text()
+    finally:
+        window.close()
+
+
+# ---------------------------------------------------------------------------
+# Moving the chain out of the options field and into the graph
+#
+# Refusing the command is only half an answer, because what the user was
+# expressing is legitimate. The ETCCDI wet-day recipe really is written
+#
+#     cdo ifthen -gec,1 daily_rainfall.nc daily_rainfall.nc wet_days.nc
+#
+# and the options field is simply the wrong place to put the chain. Drawn as
+# nodes it computes the same thing, and with "Chained" ticked the builder
+# fuses it back into that exact command — asserted below, because "the same
+# thing" is the whole claim the button makes.
+# ---------------------------------------------------------------------------
+def _wet_day_graph(real_file):
+    """ifthen with both inputs wired, as the canvas draws the recipe.
+
+    Two source nodes rather than one: ``connect`` refuses to let a single
+    source feed two ports of the same node, so this is the shape a user ends
+    up with.
+    """
+    graph = ModelGraph()
+    mask_source = graph.add(SOURCE, path=real_file)
+    data_source = graph.add(SOURCE, path=real_file)
+    node = graph.add(OPERATOR, operator="ifthen", options=("-gec,1",))
+    sink = graph.add(SINK, path="/tmp/wet_days.nc")
+    graph.connect(mask_source.id, 0, node.id, 0)
+    graph.connect(data_source.id, 0, node.id, 1)
+    graph.connect(node.id, 0, sink.id, 0)
+    return graph, node
+
+
+@pytest.mark.parametrize("options,expected", [
+    (("-gec,1",), ("-gec,1", "gec", ("1",))),
+    (("-timmean",), ("-timmean", "timmean", ())),
+    (("-f", "nc"), ("", "", ())),
+    # Two chained operators have no single rewiring, so no button is offered.
+    (("-gec,1", "-timmean"), ("", "", ())),
+    # Half-typed: a node made from this is one the validator flags at once.
+    (("-gtc,",), ("", "", ())),
+])
+def test_the_chained_token_is_parsed_only_when_it_is_unambiguous(options, expected):
+    from ncexplorer_toolkit.gui.model_builder import _chained_operator_token
+
+    assert _chained_operator_token(options) == expected
+
+
+def test_the_fix_splices_a_node_onto_the_wire_and_clears_the_option(qapp, real_file):
+    from ncexplorer_toolkit.gui.main_window import NCExplorerOperatorGUI
+
+    window = NCExplorerOperatorGUI()
+    try:
+        dock = window.model_builder
+        graph, node = _wet_day_graph(real_file)
+        # set_graph, not canvas.graph: the dock and the canvas each hold a
+        # reference and only this keeps them the same object.
+        dock.set_graph(graph)
+
+        assert [i for i in graph.validate() if i.severity == ERROR]
+
+        new_id = dock.insert_into_input(
+            node.id, "gec", parameters=("1",), into_port=0, drop_option="-gec,1")
+        assert new_id
+
+        # The option is gone, so the error it caused is gone with it.
+        assert graph.node(node.id).options == ()
+        assert not [i for i in graph.validate() if i.severity == ERROR]
+
+        # source -> gec -> ifthen:0, and input 1 untouched.
+        into_mask = [c for c in graph.incoming(node.id) if c.target_port == 0]
+        assert [c.source for c in into_mask] == [new_id]
+        assert graph.node(new_id).parameters == ("1",)
+        assert len(graph.incoming(new_id)) == 1
+    finally:
+        window.close()
+
+
+def test_the_spliced_graph_fuses_back_into_the_recipes_own_command(qapp, real_file):
+    """The claim the button makes, checked against the command it replaces."""
+    from ncexplorer_toolkit.gui.main_window import NCExplorerOperatorGUI
+
+    window = NCExplorerOperatorGUI()
+    try:
+        dock = window.model_builder
+        graph, node = _wet_day_graph(real_file)
+        # set_graph, not canvas.graph: the dock and the canvas each hold a
+        # reference and only this keeps them the same object.
+        dock.set_graph(graph)
+        dock.insert_into_input(node.id, "gec", parameters=("1",),
+                               into_port=0, drop_option="-gec,1")
+
+        fused = [" ".join(argv) for argv in fused_commands(graph)]
+        assert len(fused) == 1
+        assert fused[0] == (
+            f"cdo ifthen -gec,1 {real_file} {real_file} /tmp/wet_days.nc")
+    finally:
+        window.close()
+
+
+def test_splicing_an_unwired_input_changes_nothing(qapp, real_file):
+    """There is no wire to splice, so the graph must come back untouched."""
+    from ncexplorer_toolkit.gui.main_window import NCExplorerOperatorGUI
+
+    window = NCExplorerOperatorGUI()
+    try:
+        dock = window.model_builder
+        graph = ModelGraph()
+        source = graph.add(SOURCE, path=real_file)
+        node = graph.add(OPERATOR, operator="ifthen", options=("-gec,1",))
+        graph.connect(source.id, 0, node.id, 0)
+        # set_graph, not canvas.graph: the dock and the canvas each hold a
+        # reference and only this keeps them the same object.
+        dock.set_graph(graph)
+
+        before = len(graph.nodes), len(graph.connections)
+        assert dock.insert_into_input(node.id, "gec", parameters=("1",),
+                                      into_port=1, drop_option="-gec,1") == ""
+        assert (len(graph.nodes), len(graph.connections)) == before
+        assert graph.node(node.id).options == ("-gec,1",)
+    finally:
+        window.close()
+
+
+def test_a_button_is_offered_for_each_wired_input(qapp, real_file):
+    from PyQt6.QtWidgets import QPushButton
+
+    from ncexplorer_toolkit.gui.main_window import NCExplorerOperatorGUI
+
+    window = NCExplorerOperatorGUI()
+    try:
+        dock = window.model_builder
+        graph, node = _wet_day_graph(real_file)
+        # set_graph, not canvas.graph: the dock and the canvas each hold a
+        # reference and only this keeps them the same object.
+        dock.set_graph(graph)
+        dock.parameters.show_node(node.id)
+
+        captions = [b.text() for b in dock.parameters.findChildren(QPushButton)
+                    if b.text().startswith("Run gec")]
+        assert len(captions) == 2
+        # Captioned with the role, because "input 1" is the true statement
+        # that tells nobody which one holds the mask.
+        assert any("Mask" in c for c in captions)
+    finally:
+        window.close()

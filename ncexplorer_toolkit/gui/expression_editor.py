@@ -68,16 +68,19 @@ SELTIMESTEP_ABOVE = 50
 def read_variables(path: str) -> list[str]:
     """The data variables in ``path``, or [] if it cannot be read.
 
-    Same source the map uses (``geocanvas/netcdf.py`` reads ``ds.data_vars``),
-    so the names offered here are the names the rest of the application shows.
+    Same source the map uses (``utils/cfvars.py``), so the names offered here
+    are the names the rest of the application shows — fields only, since an
+    expression over ``TIME_bnds`` is not something to offer.
     """
     if not path or not os.path.exists(path):
         return []
     try:
         import xarray as xr
 
+        from ..utils import cfvars
+
         with xr.open_dataset(path, decode_times=False) as dataset:
-            return [str(name) for name in dataset.data_vars]
+            return cfvars.field_variables(dataset)
     except Exception:
         logger.debug("Could not read variables from %s", path, exc_info=True)
         return []

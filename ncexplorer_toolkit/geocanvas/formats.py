@@ -29,12 +29,22 @@ KML / LIBKML      yes                      **no**
 Idrisi (vector)   yes (read-only)          **no**
 ===============  =======================  =====================
 
-So KML works in a source checkout, where pyogrio is usually installed, and
-fails in the packaged app, where ``build.py`` excludes pyogrio on purpose. That
-is exactly the failure mode this module exists to prevent: a format is declared
-supported only if the *running* interpreter can open it, and a format that
-cannot be opened says which package would fix it instead of surfacing GDAL's
-"not recognized as being in a supported file format".
+So a driver-only reading of the table made KML work in a source checkout,
+where pyogrio is usually installed, and fail in the packaged app, where
+``build.py`` excludes pyogrio on purpose. That is exactly the failure mode this
+module exists to prevent: a format is declared supported only if the *running*
+interpreter can open it, and a format that cannot be opened says which package
+would fix it instead of surfacing GDAL's "not recognized as being in a
+supported file format".
+
+The probe is not the only way a format can be available, though, and treating
+it as the only way is what turned the KML gap into a dead end. "Install
+pyogrio" is not an action a user of a signed application bundle can take, so
+for KML and KMZ the answer is not a better refusal but no refusal:
+:mod:`.kml_reader` parses both with the standard library and shapely, and the
+``builtin_reader`` flag below is what tells :func:`availability` not to consult
+the driver table for them. Idrisi vector is still genuinely pyogrio-only, and
+still refused with the sentence that names the package.
 
 The probe result is cached — it costs a driver-table walk, and the answer
 cannot change without restarting the process.
@@ -86,6 +96,14 @@ class Format:
     sidecars: tuple[str, ...] = ()
     reason: str = ""
     notes: str = ""
+    #: True when NCExplorer can read this format itself, without the GDAL
+    #: driver named above. Set for KML and KMZ, whose driver lives only in
+    #: pyogrio's GDAL build (see :mod:`.kml_reader`): the probe below would
+    #: otherwise refuse them in the packaged app, where fiona is the only
+    #: engine, and tell the user to install a package into an application
+    #: bundle. ``driver`` is still filled in, because the engine's reader is
+    #: preferred when it is there and this is what says whether it is.
+    builtin_reader: bool = False
 
 
 #: Every format, in the order the Open dialog should offer them.
@@ -111,9 +129,12 @@ FORMATS: tuple[Format, ...] = (
            notes="Also reads .prj/.cpg/.sbn/.sbx when present."),
     Format("GeoJSON", VECTOR, (".geojson", ".json"), driver="GeoJSON",
            notes=".json is only tried as GeoJSON; a plain JSON file is refused."),
-    Format("KML", VECTOR, (".kml",), driver="KML"),
-    Format("KMZ", VECTOR, (".kmz",), driver="KML",
-           notes="A zipped KML; opened through GDAL's /vsizip/ virtual filesystem."),
+    Format("KML", VECTOR, (".kml",), driver="KML", builtin_reader=True,
+           notes="Read with the bundled KML parser when GDAL's KML driver is "
+                 "absent, which it is in the packaged app."),
+    Format("KMZ", VECTOR, (".kmz",), driver="KML", builtin_reader=True,
+           notes="A zipped KML; opened through GDAL's /vsizip/ virtual "
+                 "filesystem, or unzipped by the bundled KML parser."),
     Format("GML", VECTOR, (".gml",), driver="GML"),
     Format("GeoPackage", VECTOR, (".gpkg",), driver="GPKG"),
     Format("GPX", VECTOR, (".gpx",), driver="GPX",
@@ -232,14 +253,21 @@ def raster_drivers() -> frozenset[str]:
 
 #: What to tell a user whose engine lacks the driver. Only pyogrio-only
 #: drivers get a specific remedy; anything else is a genuinely odd build.
-_PYOGRIO_ONLY = {"KML", "LIBKML", "Idrisi"}
+#:
+#: ``KML`` and ``LIBKML`` used to be in here and are deliberately not any
+#: more. They are still pyogrio-only drivers, but KML and KMZ no longer need a
+#: driver at all — :mod:`.kml_reader` parses them — so the remedy would have
+#: been advice to install a package into an application bundle for a format
+#: that works without it.
+_PYOGRIO_ONLY = {"Idrisi"}
 
 _PYOGRIO_REMEDY = (
     "This format needs the 'pyogrio' engine, which is not part of this "
     "installation.\n\n"
     "Running from source: install it with\n"
     "    pip install pyogrio\n\n"
-    "Formats that work without it: Shapefile, GeoJSON, GML, GeoPackage and GPX."
+    "Formats that work without it: Shapefile, GeoJSON, KML, KMZ, GML, "
+    "GeoPackage and GPX."
 )
 
 
@@ -256,6 +284,11 @@ def availability(fmt: Format) -> tuple[bool, str]:
         return True, ""
 
     if fmt.kind == VECTOR:
+        # A format we can read ourselves is available whatever the engine's
+        # driver table says. The driver is still preferred when present —
+        # ``vector_io`` decides that — but its absence is no longer a refusal.
+        if fmt.builtin_reader:
+            return True, ""
         drivers = vector_drivers()
         if not drivers:               # no engine at all — vector_io reports it
             return True, ""

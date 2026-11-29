@@ -76,6 +76,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .categories import operator_inputs
+from ..utils import cfvars
 
 logger = logging.getLogger(__name__)
 
@@ -162,13 +163,13 @@ def _read_facts(path: str) -> _Facts:
             names: List[str] = []
             codes: List[int] = []
             complex_names: List[str] = []
-            for raw in dataset.data_vars:
+            # ``lat_bnds``, ``TIME_bnds`` and friends are data variables to
+            # xarray and bookkeeping to everyone else. Counting them would make
+            # every Gaussian file look like it holds an extra field, and every
+            # time-reduced CDO result too. utils/cfvars.py reads the file's own
+            # CF attributes rather than guessing from the name alone.
+            for raw in cfvars.field_variables(dataset):
                 name = str(raw)
-                # ``lat_bnds`` and friends are data variables to xarray and
-                # coordinates to everyone else. Counting them would make every
-                # Gaussian file look like it holds an extra field.
-                if name.endswith(("_bnds", "_bounds")):
-                    continue
                 names.append(name.lower())
                 code = dataset[raw].attrs.get("code")
                 if code is not None:

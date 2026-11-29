@@ -21,6 +21,7 @@ from matplotlib.collections import PatchCollection, LineCollection
 
 from .properties import LayerProperty, NetCDFProperties, find_case_insensitive_key
 from ..utils.timeaxis import read_time_axis
+from ..utils import cfvars
 
 import logging
 import threading
@@ -101,7 +102,7 @@ class NetCDFBandManager:
                 layer_prop.netcdf = NetCDFProperties()
 
             # Extract metadata
-            layer_prop.netcdf.variables = list(ds.data_vars.keys())
+            layer_prop.netcdf.variables = cfvars.field_variables(ds)
             layer_prop.netcdf.coordinate_variables = list(ds.coords.keys())
             layer_prop.netcdf.attributes = dict(ds.attrs)
 
@@ -207,11 +208,11 @@ class LayerManager:
             # axis raw (selection is by integer index) and stops xarray raising
             # on a file whose calendar it does not recognise.
             ds = xr.open_dataset(filepath, decode_times=False)
+            # Fields only — see utils/cfvars.py.
             if variable is None:
-                data_vars = list(ds.data_vars.keys())
-                if not data_vars:
+                variable = cfvars.primary_variable(ds)
+                if variable is None:
                     raise ValueError("No data variables found")
-                variable = data_vars[0]
 
             data_array = ds[variable]
             self.canvas.progress_update.emit(60)
@@ -313,29 +314,14 @@ class LayerManager:
 
     @staticmethod
     def _extract_coordinates(data_array):
-        """Extract coordinates from a data array with multiple fallbacks."""
-        coord_pairs = [
-            ('lon', 'lat'),
-            ('longitude', 'latitude'),
-            ('x', 'y'),
-            ('X', 'Y')
-        ]
+        """The field's longitude and latitude, or a ValueError naming what it has.
 
-        for lon_name, lat_name in coord_pairs:
-            if lon_name in data_array.coords and lat_name in data_array.coords:
-                lons = data_array.coords[lon_name].values
-                lats = data_array.coords[lat_name].values
-                return lons, lats
-
-        # Fallback to dimension coordinates
-        if len(data_array.dims) >= 2:
-            dim1, dim2 = data_array.dims[-2:]
-            if dim1 in data_array.coords and dim2 in data_array.coords:
-                lats = data_array.coords[dim1].values
-                lons = data_array.coords[dim2].values
-                return lons, lats
-
-        raise ValueError("Could not identify coordinate variables")
+        Delegates to utils/cfvars.py so the map, the statistics panel and the
+        plot dock all answer this question the same way, and so the failure
+        says which variable has no coordinates and what its dimensions are
+        instead of only that something could not be identified.
+        """
+        return cfvars.coordinate_values(data_array)
 
     @error_handler
     def load_raster(self, filepath, layer_name=None, alpha=0.8, cmap='viridis'):

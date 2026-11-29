@@ -1,8 +1,6 @@
-# GitHub Pages deployment for the NCExplorer website — DRAFT, NOT ACTIVE.
+# GitHub Pages deployment for the NCExplorer website — ACTIVE.
 #
-# This file is inert where it is. In Phase 3 (after explicit approval) it is
-# copied to .github/workflows/pages.yml at the repository root, and in the
-# repository settings Pages → Source is set to "GitHub Actions".
+# Pages → Source is set to "GitHub Actions" (build_type: workflow), HTTPS enforced.
 #
 # It builds website/ with DEPLOY_TARGET=pages (base path /NCExplorer/) and
 # deploys to https://manishshivach.github.io/NCExplorer/.

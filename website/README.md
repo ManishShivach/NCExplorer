@@ -1,7 +1,7 @@
 # NCExplorer website
 
 The official website for [NCExplorer](https://github.com/ManishShivach/NCExplorer): a static
-[Astro](https://astro.build) site, developed locally and later published with GitHub Pages at
+[Astro](https://astro.build) site, published with GitHub Pages at
 `https://manishshivach.github.io/NCExplorer/`.
 
 It lives entirely in this `website/` folder and never touches the desktop application. The one file it reads from
@@ -75,7 +75,7 @@ that cannot be matched to a platform is listed under "Other files".
 Installers must **not** be committed to the repository: GitHub rejects files over 100 MB, and the macOS
 `.dmg` is about 387 MB. Releases accept files up to 2 GB each.
 
-Once the site is deployed, publishing a release triggers a rebuild automatically (see `deploy/pages.yml`).
+Publishing a release triggers a site rebuild automatically (see `../.github/workflows/pages.yml`).
 Locally, run `npm run release-data` (or `npm run build`) to refresh.
 
 ### Previewing the "installer available" design
@@ -109,7 +109,6 @@ pyproj / Rasterio PROJ conflict and offers `fix_ncexplorer_proj.sh` for download
 ```
 website/
   astro.config.mjs      site + base (DEPLOY_TARGET=pages → /NCExplorer/), CSP, sitemap
-  deploy/pages.yml      GitHub Pages workflow — draft, inactive until moved to .github/workflows/
   public/               favicon, app icons, social card image
   scripts/              release metadata fetch + validation
   src/
@@ -144,10 +143,19 @@ comes from in the repository. Update them there when the app changes.
 - **To do on GitHub:** enable *Settings → Code security → Private vulnerability reporting*, so the
   "Report a vulnerability" flow described on `/security/` works.
 
-## Publishing to GitHub Pages (Phase 3 — only after approval)
+## How it is deployed
 
-1. Move `deploy/pages.yml` to `.github/workflows/pages.yml` at the repository root.
-2. Commit `website/` (without `node_modules/`, `dist/`, `.astro/` — see `.gitignore`) and the workflow.
-3. On GitHub: *Settings → Pages → Build and deployment → Source: GitHub Actions*; tick *Enforce HTTPS*.
-4. Push to `main`, watch the *Deploy website to GitHub Pages* run, then check
-   `https://manishshivach.github.io/NCExplorer/`.
+The site is live at `https://manishshivach.github.io/NCExplorer/`, built and published by
+`../.github/workflows/pages.yml` — at the repository root, not in this folder.
+
+- **Pages source:** *GitHub Actions* (`build_type: workflow`), with HTTPS enforced.
+- **The workflow runs on** a push to `main` that touches `website/**` or
+  `scripts/fix_ncexplorer_proj.sh`; a release published, edited or deleted; a weekly cron
+  (Mondays, as a safety refresh of release data); and *Run workflow* in the Actions tab.
+- **It builds** with `npm run build:pages` (`DEPLOY_TARGET=pages`, base path `/NCExplorer/`)
+  on Node 24, then deploys with `actions/deploy-pages`.
+
+Release data is refreshed on every run, so publishing a release updates the download page
+with no code change. To deploy by hand: `gh workflow run pages.yml`.
+
+Never commit `node_modules/`, `dist/` or `.astro/` — see `.gitignore`.

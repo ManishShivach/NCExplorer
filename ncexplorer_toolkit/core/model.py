@@ -49,8 +49,9 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from ..core.categories import (
     OPERATOR_SCHEMA, OperatorSpec, expected_plot_files, get_operator_spec,
-    missing_required_parameters, operator_env, operator_outputs,
-    output_parameter_indexes, reads_stdin, writes_images, writes_output_prefix,
+    misplaced_operator_message, missing_required_parameters, operator_env,
+    operator_outputs, output_parameter_indexes, reads_stdin, writes_images,
+    writes_output_prefix,
 )
 from .nc_integration import OUTPUT_EXTENSIONS
 from .session_log import CDO, OperatorRequest, operator_token
@@ -850,6 +851,22 @@ class ModelGraph:
                 f"reads operands by position, so a gap is not a valid command"))
 
         issues.extend(self._validate_parameters(node))
+
+        # An operator typed into the options field. CDO takes global options
+        # between the binary and the operator name, and a chained operator is
+        # an operand that goes *after* it, so the two positions look alike and
+        # are not interchangeable: ``-gec,1`` in the options field produces
+        # ``cdo -gec,1 ifthen mask data out`` and an abort whose text
+        # ("Operator cannot be assigned ... No Operators with missing input
+        # left") describes CDO's parser rather than the mistake.
+        #
+        # An ERROR because the run cannot succeed — there is no reading of the
+        # command in which it does — and raised here rather than left to the
+        # engine so the user is told what to build instead while the graph is
+        # still in front of them.
+        chained = misplaced_operator_message(node.operator, node.options)
+        if chained:
+            issues.append(ValidationIssue(ERROR, node.id, f"{node.title}: {chained}"))
 
         if (nout >= 1 and node.keep_output and node.path
                 and not writes_output_prefix(node.operator, node.parameters)):

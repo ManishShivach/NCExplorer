@@ -48,6 +48,7 @@ from .basemap_sources import (
     S2_CLOUDLESS_LABEL, STATIC_SOURCES, resolve, sentinel2_cloudless,
 )
 from ..utils.timeaxis import read_time_axis
+from ..utils import cfvars
 
 logger = logging.getLogger(__name__)
 
@@ -2325,11 +2326,16 @@ class GeoCanvas(FigureCanvas):
             # CDO has left with a damaged time axis would otherwise fail to load
             # at all rather than falling back to raw time labels.
             ds = xr.open_dataset(filepath, decode_times=False)
+            # The first *field*, not the first data variable. CDO attaches
+            # TIME_bnds to the output of every time reduction and writes it
+            # ahead of the field in file order, so `data_vars[0]` picked a
+            # (TIME, bnds) array with no horizontal coordinates and the load
+            # died with "Could not identify coordinate variables" on a file
+            # that was fine. See utils/cfvars.py.
             if variable is None:
-                data_vars = list(ds.data_vars.keys())
-                if not data_vars:
+                variable = cfvars.primary_variable(ds)
+                if variable is None:
                     raise ValueError("No data variables found")
-                variable = data_vars[0]
 
             data_array = ds[variable]
             self.progress_update.emit(60)
@@ -2440,13 +2446,14 @@ class GeoCanvas(FigureCanvas):
                 layer_prop.netcdf = NetCDFProperties()
 
             # Extract metadata
-            layer_prop.netcdf.variables = list(ds.data_vars.keys())
+            # Fields only: the variable picker must not offer a bounds array
+            # (picking it is always an error), and the default must not be one
+            # either.  utils/cfvars.py decides what counts.
+            layer_prop.netcdf.variables = cfvars.field_variables(ds)
             layer_prop.netcdf.coordinate_variables = list(ds.coords.keys())
             layer_prop.netcdf.attributes = dict(ds.attrs)
-            layer_prop.netcdf.current_variable = (
-                layer_prop.netcdf.current_variable or
-                (layer_prop.netcdf.variables[0] if layer_prop.netcdf.variables else None)
-            )
+            layer_prop.netcdf.current_variable = cfvars.primary_variable(
+                ds, layer_prop.netcdf.current_variable)
 
             # Handle time dimension. read_time_axis fills in the raw numeric
             # values *and* the decoded display labels (see utils/timeaxis.py);
@@ -2467,22 +2474,14 @@ class GeoCanvas(FigureCanvas):
             # Handle other dimensions
             layer_prop.netcdf.dimensions_info = {dim: size for dim, size in ds.sizes.items()}
 
-            # Improved coordinate detection
-            lon_vars = ['lon', 'longitude', 'X', 'x', 'LONGITUDE']
-            lat_vars = ['lat', 'latitude', 'Y', 'y', 'LATITUDE']
-            lon, lat = None, None
-
-            for var in lon_vars:
-                if var in ds.coords or var in ds.data_vars or var in ds.dims:
-                    lon = ds[var] if var in ds else None
-                    if lon is not None:
-                        break
-
-            for var in lat_vars:
-                if var in ds.coords or var in ds.data_vars or var in ds.dims:
-                    lat = ds[var] if var in ds else None
-                    if lat is not None:
-                        break
+            # Coordinate detection by CF attributes (axis / standard_name /
+            # units) first and by name only as a fallback — see
+            # utils/cfvars.py.  The lookup tables this replaces were spelling
+            # alone, and missed the LONGITUDE/LATITUDE that Ferret writes and
+            # CDO carries forward.
+            lon_name, lat_name = cfvars.lonlat_names(ds)
+            lon = ds[lon_name] if lon_name and lon_name in ds else None
+            lat = ds[lat_name] if lat_name and lat_name in ds else None
 
             if lon is not None and lat is not None:
                 extent = [
@@ -2520,39 +2519,31 @@ class GeoCanvas(FigureCanvas):
             index = time_index if 0 <= time_index < size else 0
             data_array = data_array.isel({time_dim: index})
 
+        # Which dimensions are the horizontal ones is read from the field's
+        # own coordinates first (utils/cfvars.py), so a rotated or curvilinear
+        # grid keeps the two dimensions it is drawn on even though they are not
+        # called lat and lon.  SPATIAL_DIM_NAMES stays as the fallback for a
+        # file whose axes carry nothing to read.
+        spatial = cfvars.horizontal_dims(data_array)
         for name in list(data_array.dims):
             if data_array.ndim <= 2:
                 break
-            if str(name).lower() not in cls.SPATIAL_DIM_NAMES:
-                data_array = data_array.isel({name: 0})
+            if str(name) in spatial or str(name).lower() in cls.SPATIAL_DIM_NAMES:
+                continue
+            data_array = data_array.isel({name: 0})
 
         return data_array
 
     @staticmethod
     def _extract_coordinates(data_array):
-        """Extract coordinates from a data array with multiple fallbacks."""
-        coord_pairs = [
-            ('lon', 'lat'),
-            ('longitude', 'latitude'),
-            ('x', 'y'),
-            ('X', 'Y')
-        ]
+        """The field's longitude and latitude, or a ValueError naming what it has.
 
-        for lon_name, lat_name in coord_pairs:
-            if lon_name in data_array.coords and lat_name in data_array.coords:
-                lons = data_array.coords[lon_name].values
-                lats = data_array.coords[lat_name].values
-                return lons, lats
-
-        # Fallback to dimension coordinates
-        if len(data_array.dims) >= 2:
-            dim1, dim2 = data_array.dims[-2:]
-            if dim1 in data_array.coords and dim2 in data_array.coords:
-                lats = data_array.coords[dim1].values
-                lons = data_array.coords[dim2].values
-                return lons, lats
-
-        raise ValueError("Could not identify coordinate variables")
+        Delegates to utils/cfvars.py so the map, the statistics panel and the
+        plot dock all answer this question the same way, and so the failure
+        says which variable has no coordinates and what its dimensions are
+        instead of only that something could not be identified.
+        """
+        return cfvars.coordinate_values(data_array)
 
     @error_handler
     def load_raster(self, filepath, layer_name=None, alpha=0.8, cmap='viridis',

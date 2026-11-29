@@ -58,6 +58,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..geocanvas.properties import find_case_insensitive_key
+from ..utils import cfvars
 from ..utils import regionmask
 from ..utils.timeaxis import read_time_axis
 from .plot_dock import MODE_TIME, SeriesError, align_longitude, extract_series, find_level_dim
@@ -588,7 +589,7 @@ class ExtractDialog(QDialog):
         self.variable_list = QListWidget()
         self.variable_list.setMaximumHeight(130)
         self.variable_list.setToolTip("Each ticked variable becomes one column")
-        for name in self.dataset.data_vars:
+        for name in cfvars.field_variables(self.dataset):
             name = str(name)
             units = variable_units(self.canvas, self.layer_name, self.dataset, name)
             item = QListWidgetItem(f"{name} ({units})" if units else name)

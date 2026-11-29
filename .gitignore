@@ -1,0 +1,27 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Packaging output from build.py (PyInstaller + dmg).
+# Installers belong on GitHub Releases, never in the repository:
+# GitHub rejects files over 100 MB and the macOS .dmg is ~284 MB.
+build/
+dist/
+*.spec.bak
+*.egg-info/
+
+# Test and run output
+operator_test_output/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS / editor noise
+.DS_Store
+*.log

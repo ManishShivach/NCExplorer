@@ -12,6 +12,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from .properties import LayerProperty, find_case_insensitive_key
+from ..utils import cfvars
 
 
 class NetCDFManager(QObject):
@@ -27,33 +28,13 @@ class NetCDFManager(QObject):
     def load_netcdf_file(self, filepath, layer_name):
         try:
             ds = xr.open_dataset(filepath, decode_times=False) # Keep time as numerical
-            variables = list(ds.data_vars.keys())
+            # Fields and coordinates both come from utils/cfvars.py, which reads
+            # the file's CF attributes instead of matching spellings.
+            variables = cfvars.field_variables(ds)
 
-            # Improved coordinate detection
-            lon_vars = ['lon', 'longitude', 'X', 'x', 'LONGITUDE']
-            lat_vars = ['lat', 'latitude', 'Y', 'y', 'LATITUDE']
-            lon, lat = None, None
-
-            for var in lon_vars:
-                if var in ds.coords:
-                    lon = ds[var]
-                    break
-                if var in ds.data_vars:
-                    lon = ds[var]
-                    break
-                if var in ds.dims:
-                    lon = ds[var]
-                    break
-            for var in lat_vars:
-                if var in ds.coords:
-                    lat = ds[var]
-                    break
-                if var in ds.data_vars:
-                    lat = ds[var]
-                    break
-                if var in ds.dims:
-                    lat = ds[var]
-                    break
+            lon_name, lat_name = cfvars.lonlat_names(ds)
+            lon = ds[lon_name] if lon_name and lon_name in ds else None
+            lat = ds[lat_name] if lat_name and lat_name in ds else None
 
             if lon is None or lat is None:
                 raise ValueError("Could not find standard longitude/latitude coordinate variables.")

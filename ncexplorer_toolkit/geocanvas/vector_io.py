@@ -11,10 +11,19 @@ it — so the frozen app has exactly one engine: fiona.
 That choice is not neutral, and this docstring used to say it was. The two
 engines vendor **different GDAL builds**: pyogrio's carries 65 vector drivers
 and fiona's 17, and KML, LIBKML and Idrisi are among the ones only pyogrio has.
-KML therefore works in a source checkout and fails in the packaged app —
-``fiona.open`` on a ``.kml`` raises ``DriverError: unsupported driver: 'KML'``.
-:mod:`.formats` is what keeps that from reaching a user as a mystery: it probes
-the running engine and refuses the format with a sentence naming pyogrio.
+``fiona.open`` on a ``.kml`` raises ``DriverError: unsupported driver: 'KML'``,
+so KML and KMZ worked in a source checkout and were refused in the packaged
+app, with a message telling the user to ``pip install pyogrio`` — advice that
+cannot be followed against an application bundle.
+
+That hole is closed by :mod:`.kml_reader`, which parses KML and KMZ with the
+standard library and shapely and needs no GDAL driver at all. The engine's own
+reader is still preferred when the driver is there, because it understands more
+of the format than a parser written for this one purpose; :func:`_builtin_kml`
+is where the choice is made, and it is the *only* format-specific branch on
+this path. Idrisi vector remains genuinely pyogrio-only, and :mod:`.formats`
+keeps refusing it with a sentence naming the package rather than letting GDAL
+say "not recognized as being in a supported file format".
 
 That also makes fiona a single point of failure. When neither engine is importable,
 ``gpd.read_file`` raises a bare ``ImportError`` naming both packages, which the
@@ -46,7 +55,7 @@ from __future__ import annotations
 
 import logging
 
-from . import formats
+from . import formats, kml_reader
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +93,25 @@ class VectorFormatUnavailable(RuntimeError):
     """
 
 
+def _builtin_kml(filepath) -> bool:
+    """Whether to read ``filepath`` with :mod:`.kml_reader` rather than GDAL.
+
+    Only for ``.kml``/``.kmz``, and only when neither KML driver is in the
+    running engine's table. Preferring the driver when it exists keeps a source
+    checkout reading exactly what it read before — pyogrio's KML support is
+    older and wider than this one — and the fallback is what makes the format
+    work in the packaged app, where fiona is the only engine and has no KML
+    driver at all.
+
+    An engine-less installation also lands here, which is correct: the bundled
+    parser builds the frame itself and needs no I/O engine, so a KML is the one
+    vector file that still opens when neither pyogrio nor fiona is importable.
+    """
+    if not kml_reader.handles(filepath):
+        return False
+    return not (formats.vector_drivers() & {"KML", "LIBKML"})
+
+
 def read_vector_file(filepath, **kwargs):
     """``geopandas.read_file`` with a legible error when no engine exists."""
     import geopandas as gpd
@@ -103,6 +131,12 @@ def list_layers(filepath) -> list[str]:
     layer concept simply has nothing to report, and the caller falls back to
     letting the engine pick.
     """
+    if _builtin_kml(filepath):
+        # One frame, every placemark in it. The bundled parser flattens the
+        # document rather than exposing layers, and reporting a name here would
+        # send ``read_all_layers`` down a path that cannot honour it.
+        return []
+
     target = formats.gdal_path(filepath)
 
     try:
@@ -132,6 +166,9 @@ def read_all_layers(filepath, **kwargs):
     """
     import geopandas as gpd
     import pandas as pd
+
+    if _builtin_kml(filepath):
+        return kml_reader.read(filepath)
 
     target = formats.gdal_path(filepath)
     names = list_layers(filepath)
@@ -249,5 +286,14 @@ def open_vector(filepath):
     if missing:
         raise VectorFormatUnavailable(formats.sidecar_message(filepath, missing))
 
-    gdf = to_canvas_crs(read_all_layers(filepath))
+    try:
+        frame = read_all_layers(filepath)
+    except kml_reader.KMLReadError as exc:
+        # Already a finished sentence naming what is wrong with *this* file —
+        # a corrupt archive, malformed XML, a document carrying only overlays.
+        # Raised as VectorFormatUnavailable so the canvas shows it verbatim
+        # instead of folding it into "Error loading vector file: ...".
+        raise VectorFormatUnavailable(str(exc)) from exc
+
+    gdf = to_canvas_crs(frame)
     return gdf, split_by_geometry(gdf)

@@ -451,8 +451,8 @@ offers is what the loader accepts.
 | --- | --- | --- |
 | Shapefile | `.shp` | Needs `.shx` and `.dbf` beside it; reads `.prj`/`.cpg`/`.sbn`/`.sbx` too |
 | GeoJSON | `.geojson`, `.json` | A plain non-geographic `.json` is refused |
-| KML | `.kml` | Needs pyogrio — see [Vector engines](#vector-engines) |
-| KMZ | `.kmz` | Zipped KML, opened through GDAL's `/vsizip/`; needs pyogrio |
+| KML | `.kml` | Read without GDAL when the driver is absent — see [Vector engines](#vector-engines) |
+| KMZ | `.kmz` | Zipped KML; opened through GDAL's `/vsizip/`, or unzipped by the bundled parser |
 | GML | `.gml` | |
 | GeoPackage | `.gpkg` | Multi-layer; every layer is drawn |
 | GPX | `.gpx` | Multi-layer (waypoints, routes, tracks); every layer is drawn |
@@ -499,8 +499,22 @@ fiona's 17. KML, KMZ and Idrisi vector are among the ones only pyogrio has.
 
 NCExplorer asks the running engine rather than assuming, and refuses a format it
 cannot open with a message naming the missing package. The packaged build
-excludes pyogrio, so those three formats work from a source checkout and not in
-the frozen app. To get them from source:
+excludes pyogrio (its macOS arm64 wheels lack the Mach-O headerpad space
+PyInstaller needs), so a driver-only answer would make a format work from a
+source checkout and not in the frozen app — and would tell somebody holding an
+application bundle to `pip install` into it.
+
+**KML and KMZ no longer depend on that.**
+[`geocanvas/kml_reader.py`](ncexplorer_toolkit/geocanvas/kml_reader.py) parses
+both with the standard library and shapely, so they work identically in a
+source checkout and in the packaged app. The GDAL driver is still preferred
+when it is there; the parser is the fallback, and it reads `Point`,
+`LineString`, `Polygon` with its holes, `MultiGeometry` and `gx:Track`, plus
+`ExtendedData` and the enclosing folder names as columns. It does not follow
+`NetworkLink`, which would mean a network request from opening a local file.
+
+Idrisi vector (`.vct`) is the one format the exclusion still costs, and it is
+refused with a message naming the package. From a source checkout:
 
 ```bash
 pip install pyogrio

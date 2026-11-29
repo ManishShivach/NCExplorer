@@ -132,7 +132,7 @@ halves; the sizes below add the two real directories and count nothing twice.
 | **llvmlite** | 86 MB | **no** |
 | scipy | 75 MB | yes |
 | rasterio | 57 MB | yes |
-| fiona | 45 MB | yes, the only vector I/O engine (`pyogrio` is excluded) |
+| fiona | 45 MB | yes, the only vector I/O engine (`pyogrio` is excluded; KML/KMZ are read by `geocanvas/kml_reader.py` instead) |
 | eccodeslib | 42 MB | unclear — nothing in the source imports it |
 | **babel** | 32 MB | **no** |
 | cartopy and its Natural Earth data | 28 MB | yes |

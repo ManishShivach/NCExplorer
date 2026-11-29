@@ -464,6 +464,11 @@ def build_pyinstaller_command(*, debug: bool) -> list[str]:
     cmd += gather_optional_imports([
         "cartopy", "xarray", "netCDF4", "cftime", "geopandas", "shapely",
         "matplotlib", "numpy", "pandas", "rasterio", "h5netcdf",
+        # Required for Cartopy NetCDF image transformations
+        "scipy",
+        "scipy.spatial",
+        "scipy.spatial._ckdtree",
+        # matplotlib backends that are *not* imported at module scope, so
         "matplotlib.backends.backend_qtagg",
         "matplotlib.backends.backend_qtcairo",
         # Animation export. imageio is imported lazily inside time_player, which
@@ -514,9 +519,13 @@ def build_pyinstaller_command(*, debug: bool) -> list[str]:
         # on the vendored libgdal.36.3.10.3.dylib.  The exclusion is kept until
         # a real freeze confirms it, because the second half of the reason
         # still stands: there is no hook-pyogrio, so its .dylibs would need
-        # collecting by hand.  Lifting this is what would make KML, KMZ and
-        # Idrisi vector work in the packaged app -- fiona's GDAL has no KML
-        # driver, so those formats are currently source-checkout-only.
+        # collecting by hand.
+        #
+        # KML and KMZ no longer depend on lifting it.  geocanvas/kml_reader.py
+        # parses both without GDAL, and geocanvas/formats.py marks them
+        # ``builtin_reader=True`` so the driver probe is skipped for them.
+        # Idrisi *vector* is the one format this exclusion still costs; Idrisi
+        # raster goes through rasterio and is unaffected.
         "pyogrio",
     ]
     # NCExplorer only imports PyQt6.QtCore / QtGui / QtWidgets / QtSvg.
@@ -569,8 +578,9 @@ def check_shapefile_engine() -> bool:
         log.error("pyogrio is excluded from this build by design, so fiona is")
         log.error("the only engine geopandas can use.  Without it the packaged")
         log.error("app cannot read shapefiles, GeoJSON, GML, GPKG or GPX at all.")
-        log.error("(KML, KMZ and Idrisi vector need pyogrio and are already")
-        log.error(" unavailable in this build — fiona's GDAL has no KML driver.)")
+        log.error("(KML and KMZ are unaffected — they are read by")
+        log.error(" geocanvas/kml_reader.py, which needs no GDAL driver.")
+        log.error(" Idrisi vector needs pyogrio and is already unavailable.)")
         log.error("")
         log.error("    pip install fiona")
         log.error("")
@@ -789,8 +799,68 @@ def smoke_test(*, timeout: int = 90) -> bool:
         log.error("Smoke test output did not contain version %s.", APP_VERSION)
         return False
 
+    if not smoke_test_imports(timeout=timeout):
+        return False
+
     log.info("Smoke test passed.")
     return smoke_test_bundled_cdo()
+
+
+def smoke_test_imports(*, timeout: int = 90) -> bool:
+    """Prove the frozen app can import its stack, not merely that it starts.
+
+    ``--version`` returns from ``main()`` before Qt, before the toolkit and
+    before one native library is loaded, so it passes on a bundle that cannot
+    open a window.  That is not hypothetical: a build shipped with Rasterio's
+    GDAL bound to pyproj's PROJ — two wheels vendoring different builds under
+    the same install name — and died on startup with
+
+        Symbol not found: _internal_geod_init
+
+    while ``--version`` reported the right number and the build called itself
+    complete.  ``repair_vendored_library_collisions`` is what prevents that
+    now; this is what *detects* it, and the two are deliberately separate.  A
+    repair can be wrong in a way only dyld notices, and every path on disk
+    looked correct in that bundle.
+
+    Runs the artefact itself rather than importing in this interpreter: the
+    whole question is what happens inside the frozen app's own library set.
+    """
+    log.info("Smoke-testing the artefact's imports...")
+
+    binary = hashable_binary()
+    try:
+        result = subprocess.run(
+            [str(binary), "--self-check"],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        log.error("Import self-check timed out after %ss.", timeout)
+        return False
+    except OSError as e:
+        log.error("Could not invoke artefact for the import self-check: %s", e)
+        return False
+
+    output = (result.stdout + result.stderr).strip()
+    if result.returncode != 0:
+        log.error("=" * 68)
+        log.error("THE PACKAGED APP CANNOT IMPORT ITS OWN MODULES.")
+        log.error("")
+        for line in output.splitlines():
+            if line.startswith("SELF-CHECK"):
+                log.error("  %s", line)
+        log.error("")
+        log.error("A missing-symbol error here is a vendored-library")
+        log.error("collision: two wheels shipping different builds of one")
+        log.error("library under a single install name.  See")
+        log.error("repair_vendored_library_collisions in this file.")
+        log.error("=" * 68)
+        return False
+
+    log.info("Import self-check passed (%s).",
+             next((line for line in output.splitlines()
+                   if line.startswith("SELF-CHECK OK")), "no detail"))
+    return True
 
 
 def verify_branding(art: Path) -> bool:
@@ -1666,6 +1736,186 @@ def _sqlite_module_is_satisfiable(module: Path, app_path: Path) -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# Vendored-library collisions (pyproj / rasterio / fiona)
+# ---------------------------------------------------------------------------
+
+#: Wheels that each vendor a *private* copy of the same native libraries.  Their
+#: copies are not interchangeable — see :func:`repair_vendored_library_collisions`.
+_DELOCATED_PACKAGES = ("pyproj", "rasterio", "fiona")
+
+
+def _vendored_dylib_dir(package_dir: Path) -> Path | None:
+    """Where a delocated wheel keeps its private dylibs inside the bundle.
+
+    ``delocate`` writes them to ``<package>/.dylibs``.  PyInstaller cannot ship
+    a dot-directory inside ``Contents/Frameworks`` — codesign rejects the
+    bundle — so it renames the directory ``__dot__dylibs`` and leaves
+    ``.dylibs`` behind as a symlink to it.  Both names are checked, the real
+    directory first, so this reads either layout and never follows the alias
+    into itself.
+    """
+    for name in ("__dot__dylibs", ".dylibs"):
+        candidate = package_dir / name
+        if candidate.is_dir() and not candidate.is_symlink():
+            return candidate
+    return None
+
+
+def _load_refs(binary: Path) -> list[str]:
+    """One Mach-O's dylib references, exactly as recorded in its load commands.
+
+    Deliberately *unresolved*, unlike :func:`_otool_deps`: a reference has to be
+    rewritten in the spelling the file actually carries, which is what
+    ``install_name_tool -change`` matches on.
+    """
+    try:
+        out = subprocess.check_output(
+            ["otool", "-L", str(binary)], text=True, stderr=subprocess.DEVNULL
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        return []
+
+    refs: list[str] = []
+    for raw in out.splitlines()[1:]:                # first line is the binary
+        ref = raw.strip().split(" (", 1)[0].strip()
+        if ref and ref not in refs:
+            refs.append(ref)
+    return refs
+
+
+def repair_vendored_library_collisions(app_path: Path) -> bool:
+    """Pin each wheel's binaries to the dylibs its own wheel shipped.
+
+    **The failure.**  pyproj, Rasterio and Fiona each vendor a private copy of
+    PROJ, and two of those copies have the *same file name*
+    (``libproj.25.9.8.1.dylib``) while exporting different symbols: pyproj's
+    exports ``proj_context_create``, the one inside Rasterio's GDAL stack
+    exports ``internal_``-prefixed names its GDAL expects.  PyInstaller
+    flattens bundled binaries into ``Contents/Frameworks`` keyed by *basename*,
+    so the two collide; it keeps one, puts the top-level name at it, and any
+    reference that still goes through that name — ``@rpath/libproj...`` —
+    reaches whichever copy won.  Which one wins is incidental to the build, and
+    when it is the wrong one the app dies at startup with
+
+        Symbol not found: _proj_context_create   (pyproj got Rasterio's copy)
+        Symbol not found: _internal_geod_init    (Rasterio's GDAL got pyproj's)
+
+    This is the same class of basename collision as
+    :func:`repair_sqlite_collision`, and it needs the opposite remedy: SQLite is
+    strongly backwards compatible, so *one* copy can serve everybody and the fix
+    is to point the shared name at a new enough library.  PROJ copies from
+    different wheels are not interchangeable at all, so there is nothing to
+    choose between them — every package has to be sent back to its own.
+
+    **Why it is repaired here.**  It used to be repaired afterwards, by hand,
+    with ``scripts/fix_ncexplorer_proj.sh``.  A build whose output needs a
+    manual step before it runs is a build that is wrong: the step is invisible
+    to anyone who did not read the README, it cannot run on the DMG a user
+    downloads, and the smoke test passes either way because ``--version``
+    returns before pyproj is imported.  The script stays, as a repair for an
+    .app already built and shipped; a build from this file should never need it,
+    and running it on one reports nothing to change.
+
+    What this does is restore delocate's own invariant — a wheel's extension
+    modules load the libraries that wheel was built against — so it is applied
+    to every reference whose basename the package itself ships, not to PROJ
+    alone.  Only the ``.app`` is repaired, because that is the artefact that is
+    signed, hashed, put in the DMG and run.
+
+    Returns False only when ``install_name_tool`` actually failed; a bundle with
+    nothing to repair, or no such packages in it at all, is a pass.
+    """
+    frameworks = app_path / "Contents" / "Frameworks"
+    if not frameworks.is_dir():
+        log.debug("No Contents/Frameworks in %s; nothing to pin.", app_path.name)
+        return True
+
+    pinned = repaired = 0
+    ok = True
+
+    for package in _DELOCATED_PACKAGES:
+        package_dir = frameworks / package
+        libdir = _vendored_dylib_dir(package_dir)
+        if libdir is None:
+            log.debug("%s ships no private dylibs in this bundle.", package)
+            continue
+
+        own = {path.name: path for path in sorted(libdir.iterdir())
+               if path.is_file() and not path.is_symlink()
+               and path.suffix == ".dylib"}
+        if not own:
+            continue
+
+        for binary in sorted(package_dir.rglob("*")):
+            if binary.is_symlink() or not binary.is_file():
+                continue
+            if binary.suffix not in (".so", ".dylib") or not _is_macho(binary):
+                continue
+
+            for ref in _load_refs(binary):
+                target = own.get(Path(ref).name)
+                # `target == binary` is the dylib's own LC_ID_DYLIB, which is
+                # not a dependency and must not be rewritten as one.
+                if target is None or target == binary:
+                    continue
+
+                wanted = "@loader_path/" + os.path.relpath(target, binary.parent)
+
+                # Only a reference that *is already* the explicit path is left
+                # alone.  Asking instead where the reference currently lands,
+                # and skipping it when that happens to be the right file, is
+                # what let this bug ship: dyld does not resolve a dependency
+                # and stop there.  It keys loaded images by **install name**,
+                # and both PROJ copies carry the same one
+                # (``@rpath/libproj.25.9.8.1.dylib``, measured with
+                # ``otool -D``).  So the first import to load one of them —
+                # pyproj, which imports before rasterio — registers it under
+                # that name, and Rasterio's GDAL, whose reference is still
+                # spelled ``@rpath/...``, is handed the image already in
+                # memory no matter where its own ``@rpath`` would have led.
+                #
+                # Which is exactly what happened.  Contents/Frameworks held a
+                # symlink ``libproj.25.9.8.1.dylib -> rasterio/.dylibs/...``,
+                # so the old check resolved Rasterio's reference to Rasterio's
+                # own copy, called it correct and skipped it — and the app
+                # died on startup with ``Symbol not found: _internal_geod_init``
+                # while every path on disk looked right.
+                #
+                # An explicit ``@loader_path`` reference on *both* sides is
+                # what separates them: the resolved paths then differ, and dyld
+                # loads both copies.  Verified on this bundle — rewriting this
+                # one reference by hand took the app from the import error to a
+                # running event loop.
+                if ref == wanted:
+                    pinned += 1
+                    continue
+                result = subprocess.run(
+                    ["install_name_tool", "-change", ref, wanted, str(binary)],
+                    capture_output=True, text=True,
+                )
+                if result.returncode != 0:
+                    ok = False
+                    log.error("Could not re-pin %s in %s: %s", ref,
+                              binary.relative_to(frameworks),
+                              result.stderr.strip())
+                    continue
+
+                repaired += 1
+                log.info("Re-pinned %s: %s -> %s",
+                         binary.relative_to(frameworks), ref, wanted)
+
+    if repaired:
+        log.info("Vendored-library collisions repaired: %d reference(s) sent "
+                 "back to their own package (%d were already correct).",
+                 repaired, pinned)
+    else:
+        log.info("No vendored-library collisions: all %d private-library "
+                 "reference(s) already resolve inside their own package.",
+                 pinned)
+    return ok
+
+
 def _first_few(symbols: set[str], limit: int = 3) -> str:
     """A few symbol names for a log line, with a count when there are more."""
     listed = sorted(symbols)
@@ -1981,8 +2231,10 @@ def main() -> int:
     if sys.platform == "darwin":
         if not args.no_cdo_bundle:
             bundle_cdo_into_app(art)
-        # Must precede signing: it rewrites a symlink inside Contents/Frameworks.
+        # Both must precede signing: they rewrite a symlink and load commands
+        # inside Contents/Frameworks, either of which invalidates a signature.
         repair_sqlite_collision(art)
+        repair_vendored_library_collisions(art)
         codesign_app(art)
 
     verify_branding(art)

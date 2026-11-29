@@ -52,7 +52,8 @@ from .shortcuts import ShortcutCheatSheet, register_shortcuts
 from .time_player import TimePlayerDock
 from ..core.categories import (
     OPERATOR_CATEGORIES, NCExplorerCategory, expected_plot_files,
-    missing_required_parameters, operator_options_hint, operator_syntax,
+    misplaced_operator_message, missing_required_parameters,
+    operator_options_hint, operator_syntax,
     writes_images, writes_output_prefix,
 )
 
@@ -2679,6 +2680,19 @@ class NCExplorerOperatorGUI(QMainWindow):
                 QMessageBox.warning(
                     self, "CDO options",
                     f"Could not read the options field: {exc}")
+                return
+
+            # A chained operator typed into the options field. The model
+            # builder refuses the same thing in its validator; this is the
+            # other surface that owns an options box, and the surface audit
+            # exists so the two do not answer one mistake differently.
+            #
+            # Refused rather than warned about: CDO cannot run the command
+            # this would build, and its own abort names its parser state
+            # ("Operator cannot be assigned") rather than the mistake.
+            chained = misplaced_operator_message(self.current_operator, options)
+            if chained:
+                QMessageBox.warning(self, "CDO options", chained)
                 return
 
             if stdin_file and not os.path.exists(stdin_file):

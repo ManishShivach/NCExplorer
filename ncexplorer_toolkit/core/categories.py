@@ -6365,6 +6365,110 @@ def operator_options_hint(name: str) -> str:
     return f"e.g. {first.name}  (optional)"
 
 
+#: Two operator names CDO's argument parser claims as *global options* before
+#: it ever consults the operator table, so a token spelling one of them is an
+#: option however it looks. See ``_OPTION_SHADOWED_OPERATORS`` in
+#: nc_integration.py for the measurement; repeated here rather than imported
+#: because that module pulls in the execution stack and this one is read by
+#: every surface.
+_OPTION_NAMES_THAT_ARE_ALSO_OPERATORS = frozenset({"sortname", "sortparam"})
+
+
+def _looks_like_an_operator(token: str) -> str:
+    """The operator ``token`` names, when a global-options field holds one.
+
+    CDO chains operators by writing them with a single leading dash in the
+    *operand* position — ``cdo ifthen -gec,1 in in out`` applies ``gec,1`` to
+    the file after it. That spelling is nearly identical to a global option,
+    which is why it ends up typed into an options field; the difference is
+    that an option goes *before* the operator name, where a chained operator
+    is an operand and goes after it.
+
+    Returns the operator's name, or "" when the token is a plain option.
+
+    Only a token with exactly one leading dash is considered, and that is what
+    makes the rule safe rather than clever. Every single-dash option CDO lists
+    in its own ``--help`` is exactly one character (measured on 2.6.6: 84
+    option spellings, none of them a multi-character single-dash form), and the
+    shortest operator name is two — ``eq``, ``ge``, ``ln``. The two sets
+    therefore cannot overlap, and running the check over that whole list of 84
+    produces no match.
+
+    Long options are excluded by their second dash, which is also what keeps
+    ``--sortname`` out: it is both an option and an operator name, and CDO's
+    parser resolves it as the option.
+
+    A bare, dashless token is left alone too: it is far more likely to be an
+    option's *value* (``nc`` in ``-f nc``) than an operator, and CDO's own
+    "Open failed on >…<" already describes that case legibly.
+    """
+    if not token.startswith("-") or token.startswith("--"):
+        return ""
+    name = token[1:].split(",", 1)[0].strip()
+    if not name or name in _OPTION_NAMES_THAT_ARE_ALSO_OPERATORS:
+        return ""
+
+    from .nc_operator_catalog import CDO_OPERATOR_MODULES
+
+    if name in CDO_OPERATOR_MODULES or name in OPERATOR_SCHEMA:
+        return name
+    return ""
+
+
+def misplaced_operator_options(options: Sequence[str]) -> Tuple[str, ...]:
+    """The tokens in ``options`` that are chained operators, not options.
+
+    Empty for every well-formed options field, which is the common case and
+    the one this must not disturb.
+    """
+    return tuple(token for token in options if _looks_like_an_operator(token))
+
+
+def misplaced_operator_message(operator: str, options: Sequence[str]) -> str:
+    """Why an options field holding a chained operator will not run, or "".
+
+    Written for the user, because both surfaces that own an options field show
+    it verbatim. It names what CDO will actually say, since that abort message
+    — "Operator cannot be assigned … No Operators with missing input left" —
+    describes CDO's parser state and not the user's mistake, and is the reason
+    this check exists at all.
+
+    Measured on CDO 2.6.6 with ``cdo -gec,1 ifthen in.nc in.nc out.nc``::
+
+        -gec,1 ifthen in.nc in.nc out.nc
+                      ^ Operator cannot be assigned.
+               Reason:
+                 No Operators with missing input left.
+
+    The same command with the chain moved into the operand position —
+    ``cdo ifthen -gec,1 in.nc in.nc out.nc`` — is what the user meant and runs.
+    """
+    chained = misplaced_operator_options(options)
+    if not chained:
+        return ""
+
+    first = chained[0]
+    name = _looks_like_an_operator(first)
+    many = len(chained) > 1
+    listed = ", ".join(chained)
+    host = operator or "this operator"
+
+    # One paragraph, no line breaks: the model builder shows this as a single
+    # row in its issue list, and a message with blank lines in it renders there
+    # as one unreadable run-on.
+    return (
+        f"{listed} "
+        f"{'are operators, not global options' if many else 'is an operator, not a global option'}"
+        f" — global options go between cdo and the operator name, so this runs "
+        f"'cdo {first} {host} …' and CDO aborts with 'Operator cannot be "
+        f"assigned', there being no input left for {name} to read. Give {name} "
+        f"a node of its own and wire it into one of {host}'s inputs instead: "
+        f"that is what builds 'cdo {host} {first} …', the command you want. "
+        f"This field is for tokens such as -f nc, -z zip or "
+        f"--timestat_date last."
+    )
+
+
 def operator_env(name: str) -> Tuple[OperatorEnv, ...]:
     """The environment variables declared for ``name``, in display order.
 

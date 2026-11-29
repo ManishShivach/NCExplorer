@@ -60,8 +60,9 @@ from PyQt6.QtWidgets import (
 from ..core import filetypes as ft
 from ..core.categories import (
     GRID_PRESETS, NCExplorerCategory, OPERATOR_SCHEMA, format_recipe,
-    input_file_kind, operator_env, operator_inputs, operator_outputs,
-    parameter_file_kind, reads_stdin,
+    input_file_kind, misplaced_operator_message, misplaced_operator_options,
+    operator_env, operator_inputs, operator_outputs, parameter_file_kind,
+    reads_stdin,
 )
 from ..core.model import (
     EXTENSION, FOLDER, MODEL_SUFFIX, OPERATOR, PRODUCER_KINDS, SINK, SOURCE,
@@ -717,6 +718,35 @@ def _single_operator_recipe(recipe: str) -> Tuple[str, Tuple[str, ...]]:
     return operator, parameters
 
 
+def _chained_operator_token(options: Sequence[str]) -> Tuple[str, str, Tuple[str, ...]]:
+    """``(token, operator, parameters)`` for a lone chained operator in ``options``.
+
+    ``("-gec,1", "gec", ("1",))``. Empty when the field holds no chained
+    operator, or more than one of them: two chained operators have to be
+    applied in an order and to inputs this cannot know, and a button that
+    guesses at that is worse than the sentence explaining the mistake.
+
+    A parameterless chain (``-timmean``) is fine and returns ``()``, unlike
+    :func:`_single_operator_recipe`'s treatment of a *blank* parameter — there
+    is nothing missing here, where ``gtc,`` is a half-typed token.
+    """
+    chained = misplaced_operator_options(options)
+    if len(chained) != 1:
+        return "", "", ()
+
+    token = chained[0]
+    operator, separator, arguments = token.lstrip("-").partition(",")
+    if not operator:
+        return "", "", ()
+    if not separator:
+        return token, operator, ()
+
+    parameters = tuple(arguments.split(","))
+    if any(not value.strip() for value in parameters):
+        return "", "", ()
+    return token, operator, parameters
+
+
 def _elide(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
@@ -1074,7 +1104,73 @@ class ParameterEditor(QWidget):
             "NetCDF output or -z zip for compression.")
         options.editingFinished.connect(
             lambda: self._commit(options=_split_options(options.text())))
-        self._layout.addRow("CDO options", options)
+
+        # Said here as well as in the issue list, because this is the field it
+        # is about. A chained operator typed in here is the one options mistake
+        # that looks right — ``-gec,1`` is spelled exactly as CDO spells it in
+        # the operand position — so the correction belongs under the box the
+        # user is still looking at, not only in a list at the bottom of the
+        # dock.
+        chained = misplaced_operator_message(node.operator, node.options)
+        if chained:
+            note = QLabel(chained)
+            note.setWordWrap(True)
+            note.setStyleSheet("color: #d46a6a; font-size: 11px;")
+            block = QWidget()
+            column = QVBoxLayout(block)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(2)
+            column.addWidget(options)
+            column.addWidget(note)
+            self._build_chain_fix_buttons(column, node)
+            self._layout.addRow("CDO options", block)
+        else:
+            self._layout.addRow("CDO options", options)
+
+    def _build_chain_fix_buttons(self, column, node: ModelNode) -> None:
+        """One button per wired input: "run this operator on that one instead".
+
+        Saying what is wrong is not the whole job here, because the thing the
+        user was trying to express is *legitimate*. ``cdo ifthen -gec,1 in.nc
+        in.nc out.nc`` is how the ETCCDI wet-day recipe is written, and the
+        options field is simply the wrong place to put the chain — the right
+        place is a node on the wire feeding the input the chain precedes.
+
+        Which input that is cannot be inferred: the chain sits in front of one
+        operand, and the options field has no operand to sit in front of. So
+        every wired slot gets its own button, captioned with the role the
+        schema gives it ("Mask", "Data"), and the user picks. One click
+        splices the node in and clears the token out of the options field.
+
+        No button at all when the field holds more than one chained operator,
+        or when nothing is wired yet — in both cases there is no single
+        rewiring to offer, and the sentence above already says what to do.
+        """
+        token, operator, parameters = _chained_operator_token(node.options)
+        if not operator:
+            return
+        if self.dock.catalog.signature(operator) is None:
+            return
+
+        roles = {index: slot.role
+                 for index, slot in enumerate(operator_inputs(node.operator))}
+        for connection in self.dock.graph.incoming(node.id):
+            port = connection.target_port
+            role = roles.get(port, "")
+            caption = (f"Run {operator} on input {port + 1}"
+                       f"{f' ({_elide(role, 28)})' if role else ''} instead")
+            button = QPushButton(caption)
+            button.setToolTip(
+                f"Puts a {operator} node on the wire feeding input {port + 1} "
+                f"and takes {token} out of the options field. Tick 'Chained' "
+                f"to run it as one command.")
+            button.clicked.connect(
+                lambda _checked=False, op=operator, args=parameters,
+                into=port, drop=token:
+                self.dock.insert_into_input(
+                    self._node_id, op, parameters=args,
+                    into_port=into, drop_option=drop))
+            column.addWidget(button)
 
     def _build_environment_rows(self, node: ModelNode, spec) -> None:
         """One row per environment variable this operator reads.
@@ -2007,9 +2103,16 @@ class ModelBuilderWindow(QMainWindow):
             item = QListWidgetItem(
                 ("✗ " if issue.is_error else "⚠ ") + issue.message)
             item.setData(Qt.ItemDataRole.UserRole, issue)
+            # The list is 120px tall and elides; the explanation is the useful
+            # half of several of these messages, so it has to be reachable.
+            item.setToolTip(issue.message)
             item.setForeground(QColor("#d46a6a") if issue.is_error else QColor("#c8a04a"))
             if issue.suggestion:
-                item.setToolTip("Double-click to apply the suggested name")
+                # Appended, not substituted: the message is still what explains
+                # the issue, and replacing it here would have made the longest
+                # messages the only ones a user cannot read in full.
+                item.setToolTip(
+                    f"{issue.message}\n\nDouble-click to apply the suggested name")
             self.issue_list.addItem(item)
 
         self._refresh_preview()
@@ -2250,6 +2353,75 @@ class ModelBuilderWindow(QMainWindow):
         if nin == -1:
             return node_id
         return node_id if self.graph.input_count(node_id) < nin else ""
+
+    def insert_into_input(self, target_id: str, operator: str, *,
+                          parameters: Sequence[str] = (),
+                          into_port: int = 0,
+                          drop_option: str = "") -> str:
+        """Put ``operator`` on the wire already feeding ``target_id``'s slot.
+
+        The difference from :meth:`insert_companion`, which exists alongside
+        it: that one *branches* a filled slot into an empty one, and so needs
+        the destination port free. This one splices a step into a port that is
+        already wired — ``source -> target`` becomes ``source -> operator ->
+        target`` — which is what a chained operator means.
+
+        That is the shape the chain in ``cdo ifthen -gec,1 in.nc in.nc out.nc``
+        describes: the mask is the data run through ``gec,1``, with the
+        intermediate never written to disk. Drawn as nodes it computes exactly
+        the same thing, and with "Chained" ticked the builder fuses it back
+        into that single command, so the model and the recipe agree token for
+        token.
+
+        ``drop_option`` is removed from the target's options as part of the
+        same edit. The two halves are one correction — the chain moves out of
+        the options field and into the graph — and leaving the token behind
+        would re-raise the very error the button exists to fix.
+
+        Returns the new node's id, or "" when the slot has nothing wired into
+        it (there is no wire to splice) or the rewiring was refused.
+        """
+        existing = next((connection
+                         for connection in self.graph.incoming(target_id)
+                         if connection.target_port == into_port), None)
+        if existing is None:
+            return ""
+
+        target = self.graph.node(target_id)
+        node = self.graph.add(
+            OPERATOR, operator=operator,
+            parameters=tuple(parameters),
+            position=(self._free_column(), 120.0),
+        )
+
+        self.graph.disconnect_port(target_id, into_port)
+        try:
+            self.graph.connect(existing.source, existing.source_port, node.id, 0)
+            self.graph.connect(node.id, 0, target_id, into_port)
+        except ModelError as exc:
+            # Put the graph back exactly as it was. A half-spliced wire is
+            # worse than a refused button: the user would be left with an
+            # input that is now empty and no indication why.
+            logger.debug("Could not splice %s into %s: %s", operator, target_id, exc)
+            self.graph.remove_node(node.id)
+            self.graph.connect(existing.source, existing.source_port,
+                               target_id, into_port)
+            return ""
+
+        if drop_option:
+            kept = tuple(token for token in target.options if token != drop_option)
+            self.graph.update_node(target_id, options=kept)
+
+        self.canvas.rebuild()
+        self.canvas.focus_node(node.id)
+        self.canvas.fit_to_content()
+        self._on_graph_changed()
+        self.parameters.show_node(target_id)
+
+        self.main_window.statusBar().showMessage(
+            f"Moved {operator} out of the options field and into input "
+            f"{into_port + 1} of {target.title}", 5000)
+        return node.id
 
     def _free_column(self) -> float:
         """An x for a new column of sources, left of everything already drawn."""
