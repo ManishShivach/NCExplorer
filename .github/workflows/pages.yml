@@ -1,0 +1,67 @@
+# GitHub Pages deployment for the NCExplorer website — DRAFT, NOT ACTIVE.
+#
+# This file is inert where it is. In Phase 3 (after explicit approval) it is
+# copied to .github/workflows/pages.yml at the repository root, and in the
+# repository settings Pages → Source is set to "GitHub Actions".
+#
+# It builds website/ with DEPLOY_TARGET=pages (base path /NCExplorer/) and
+# deploys to https://manishshivach.github.io/NCExplorer/.
+# Release data is refreshed from GitHub Releases on every run, including when
+# a new release is published, so download links update without code changes.
+
+name: Deploy website to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    # scripts/fix_ncexplorer_proj.sh is published on the FAQ page, so a change
+    # to it must rebuild the site too.
+    paths: ['website/**', 'scripts/fix_ncexplorer_proj.sh', '.github/workflows/pages.yml']
+  release:
+    types: [published, edited, deleted]
+  schedule:
+    - cron: '17 3 * * 1' # weekly safety refresh of release data
+  workflow_dispatch:
+
+# Least privilege: read the repo, write only to Pages.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; never cancel one that is in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to full commit SHAs (tag shown in the comment).
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install, build and upload the site
+        uses: withastro/action@a8b97df764791eb61fbf3338ef713b0e61ae05c5 # v6.1.4
+        with:
+          path: ./website
+          node-version: 24
+          build-cmd: npm run build:pages
+        env:
+          # Server-side only: raises the GitHub API rate limit for the release
+          # metadata step. Never written into the site.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

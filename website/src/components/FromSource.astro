@@ -1,0 +1,59 @@
+---
+import CodeBlock from './CodeBlock.astro';
+import { PLATFORMS } from '../data/platforms';
+import { SITE, readme } from '../data/site';
+// Steps taken from the repository README ("Requirements" and "Quick start").
+---
+<ol class="source-steps">
+  <li>
+    <h3>Install Python 3.13</h3>
+    <p>
+      Python 3.12 also works. Python 3.14 is not supported yet: Cartopy, which draws the map, has no ready-made
+      packages for it. Get Python from <a href="https://www.python.org/downloads/" rel="noopener">python.org</a> or your package manager.
+    </p>
+  </li>
+  <li>
+    <h3>Install CDO</h3>
+    <ul class="cdo-list">
+      {PLATFORMS.map((p) => (
+        <li>
+          <strong>{p.name}.</strong> {p.cdoFromSource.note}
+          {p.cdoFromSource.command && <CodeBlock code={p.cdoFromSource.command} label={`Install CDO on ${p.name}`} />}
+        </li>
+      ))}
+    </ul>
+    <p class="small muted">
+      Some operators depend on how your CDO was built (for example, plotting needs MAGICS). NCExplorer shows those
+      operators disabled with the reason. <a href={readme('which-cdo-build-features-ncexplorer-ships-with')} rel="noopener">Details in the README</a>.
+    </p>
+  </li>
+  <li>
+    <h3>Get NCExplorer and its Python packages</h3>
+    <CodeBlock label="Clone and set up" code={`git clone ${SITE.repoUrl}.git
+cd NCExplorer
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt`} />
+    <p class="small muted">On Windows, activate the environment with <code>.venv\Scripts\activate</code> instead.</p>
+  </li>
+  <li>
+    <h3>Run it</h3>
+    <CodeBlock label="Start NCExplorer" code="python main.py" />
+    <p class="small muted">To check that every dependency resolved, run <code>python check_requirement.py</code>.</p>
+  </li>
+</ol>
+
+<style>
+  .source-steps { list-style: none; padding: 0; counter-reset: s; display: grid; gap: var(--space-6); max-width: 760px; }
+  .source-steps > li { counter-increment: s; position: relative; padding-left: 3rem; min-width: 0; }
+  .source-steps > li::before {
+    content: counter(s); position: absolute; left: 0; top: 0;
+    width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center;
+    background: var(--color-primary); color: #fff; font-weight: 700; font-size: var(--text-sm);
+  }
+  .source-steps h3 { font-size: var(--text-xl); line-height: 2rem; }
+  .source-steps > li > * + * { margin-top: var(--space-3); }
+  .cdo-list { list-style: none; padding: 0; display: grid; gap: var(--space-4); }
+  .cdo-list > li { min-width: 0; }
+  .cdo-list .code { margin-top: var(--space-2); }
+</style>

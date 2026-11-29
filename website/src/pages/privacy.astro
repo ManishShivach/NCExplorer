@@ -1,0 +1,65 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/url';
+const updated = '17 November 2026';
+---
+<Base title="Privacy and cookies" description="NCExplorer website privacy and cookie policy: no cookies, no analytics, no tracking and no third-party scripts. Hosted on GitHub Pages.">
+  <header class="page-head container">
+    <p class="eyebrow">Privacy</p>
+    <h1>Privacy and cookies</h1>
+    <p class="lead">This website does not use cookies, analytics or tracking, and asks you for nothing. Last updated {updated}.</p>
+  </header>
+
+  <section class="section section--tight">
+    <div class="container prose">
+      <h2 id="summary">In short</h2>
+      <ul>
+        <li>No cookies of any kind.</li>
+        <li>No analytics, tracking pixels, advertising or fingerprinting.</li>
+        <li>No scripts, fonts or images loaded from third parties. Everything is served from this site.</li>
+        <li>No forms, accounts or sign-in. Downloading needs no name or email address.</li>
+        <li>Nothing is stored in your browser (no local storage or session storage).</li>
+      </ul>
+
+      <h2 id="hosting">What the hosting provider processes</h2>
+      <p>
+        This site is hosted on GitHub Pages, and installers are served from GitHub Releases. Like any web server, GitHub
+        receives technical information when you visit a page or download a file. GitHub’s privacy statement says it
+        automatically collects information such as your IP address, device information and the date and time of
+        requests. The NCExplorer project does not receive or have access to these logs.
+      </p>
+      <p>
+        GitHub’s handling of this data is described in the
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub General Privacy Statement</a>.
+      </p>
+
+      <h2 id="cookies">Cookies</h2>
+      <p>
+        This site sets no cookies, so there is no cookie banner: there is nothing to consent to. If that ever changes —
+        for example, if optional analytics were added — this page would be updated first, nothing optional would load
+        before you agree, and you would be able to change your choice at any time.
+      </p>
+
+      <h2 id="scripts">The small scripts this site runs</h2>
+      <p>A few lines of JavaScript run entirely in your browser and send nothing anywhere:</p>
+      <ul>
+        <li>suggesting the download for your operating system, by reading the platform your browser reports;</li>
+        <li>opening the mobile menu and the screenshot viewer;</li>
+        <li>copying commands and checksums to your clipboard when you press a Copy button.</li>
+      </ul>
+      <p>The site works without JavaScript; only these conveniences are lost.</p>
+
+      <h2 id="links">Links to other sites</h2>
+      <p>Links to GitHub and other sites are governed by those sites’ own privacy policies.</p>
+
+      <h2 id="app">The NCExplorer app</h2>
+      <p>
+        This page covers the website. The desktop app itself has no telemetry and no accounts. When you choose an online
+        basemap in the app, map tiles are requested from that provider, which can see your IP address.
+      </p>
+
+      <h2 id="contact">Questions</h2>
+      <p>Ask on the project’s <a href="https://github.com/ManishShivach/NCExplorer/issues" rel="noopener">GitHub Issues</a>. For security matters, see <a href={url('/security/')}>Security</a>.</p>
+    </div>
+  </section>
+</Base>

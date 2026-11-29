@@ -1,0 +1,12 @@
+# Build output and dependencies (never commit these)
+dist/
+node_modules/
+.astro/
+
+# Local environment files
+.env
+.env.*
+
+# OS / editor noise
+.DS_Store
+*.log

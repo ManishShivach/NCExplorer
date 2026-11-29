@@ -1,0 +1,29 @@
+---
+// Marks the visitor's likely operating system. It never starts a download and
+// never hides other platforms; it only reveals elements marked
+// [data-os-only="macos|windows|linux|unknown"] and highlights [data-os-row].
+---
+<script>
+  type Os = 'macos' | 'windows' | 'linux' | 'unknown';
+  const detect = (): Os => {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const p = (nav.userAgentData?.platform || navigator.platform || navigator.userAgent || '').toLowerCase();
+    const ua = navigator.userAgent.toLowerCase();
+    if (/iphone|ipad|ipod|android/.test(ua)) return 'unknown'; // phones and tablets cannot run desktop apps
+    if (p.includes('mac')) return 'macos';
+    if (p.includes('win')) return 'windows';
+    if (p.includes('linux') || p.includes('x11') || p.includes('cros')) return 'linux';
+    return 'unknown';
+  };
+  const os = detect();
+  document.documentElement.dataset.os = os;
+  document.querySelectorAll<HTMLElement>('[data-os-only]').forEach((el) => {
+    el.hidden = el.dataset.osOnly !== os;
+  });
+  document.querySelectorAll<HTMLElement>('[data-os-row]').forEach((el) => {
+    const match = el.dataset.osRow === os;
+    el.classList.toggle('is-recommended', match);
+    const badge = el.querySelector<HTMLElement>('[data-os-badge]');
+    if (badge) badge.hidden = !match;
+  });
+</script>

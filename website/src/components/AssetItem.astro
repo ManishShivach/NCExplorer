@@ -1,0 +1,62 @@
+---
+import Icon from './Icon.astro';
+import type { Asset, Release } from '../lib/releases';
+import { formatBytes, formatDate, archLabel, isPreviewData } from '../lib/releases';
+import { FORMAT_LABEL } from '../data/platforms';
+
+interface Props { asset: Asset; release: Release }
+const { asset, release } = Astro.props;
+const id = `sha-${asset.name.replace(/[^a-z0-9]/gi, '-')}`;
+const shaSource: Record<string, string> = {
+  'github-digest': 'recorded by GitHub for the uploaded file',
+  sidecar: `from ${asset.name}.sha256 in the release`,
+  'sums-file': 'from the release’s checksum file',
+};
+---
+<article class="asset">
+  <div class="asset__main">
+    <h4 class="asset__name">{asset.name}</h4>
+    <dl class="asset__meta">
+      <div><dt>Architecture</dt><dd>{archLabel(asset)}</dd></div>
+      <div><dt>Format</dt><dd>{asset.format ? FORMAT_LABEL[asset.format] ?? asset.format : 'Unknown'}</dd></div>
+      <div><dt>Size</dt><dd>{formatBytes(asset.size)}</dd></div>
+      <div><dt>Version</dt><dd>{release.version}{release.prerelease ? ' (pre-release)' : ''}</dd></div>
+      <div><dt>Released</dt><dd><time datetime={release.publishedAt}>{formatDate(release.publishedAt)}</time></dd></div>
+    </dl>
+    <div class="asset__sha">
+      <span class="asset__sha-label">SHA-256</span>
+      {asset.sha256 ? (
+        <>
+          <code id={id}>{asset.sha256}</code>
+          <button class="btn btn--secondary btn--sm" type="button" data-copy={id} hidden>Copy</button>
+          <span class="small muted">{shaSource[asset.sha256Source ?? ''] ?? ''}</span>
+        </>
+      ) : (
+        <span class="small muted">Checksum not published for this file.</span>
+      )}
+    </div>
+  </div>
+  <a class="btn btn--primary asset__btn" href={asset.url} aria-label={`Download ${asset.name}, ${formatBytes(asset.size)}`} rel={isPreviewData ? 'nofollow' : undefined}>
+    <Icon name="download" />Download
+  </a>
+</article>
+
+<style>
+  .asset {
+    display: grid; grid-template-columns: 1fr auto; gap: var(--space-5); align-items: start;
+    padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg);
+  }
+  .asset + .asset { margin-top: var(--space-3); }
+  .asset__name { font-family: var(--font-mono); font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; letter-spacing: 0; }
+  .asset__meta { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin-top: var(--space-3); font-size: var(--text-sm); }
+  .asset__meta dt { color: var(--color-text-muted); }
+  .asset__meta dd { margin: 0; font-weight: 600; }
+  .asset__sha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); font-size: var(--text-sm); }
+  .asset__sha-label { font-weight: 600; }
+  .asset__sha code { font-size: 0.8125rem; overflow-wrap: anywhere; word-break: break-all; }
+  .asset__sha [hidden] { display: none; }
+  @media (max-width: 639px) {
+    .asset { grid-template-columns: 1fr; }
+    .asset__btn { justify-self: start; }
+  }
+</style>

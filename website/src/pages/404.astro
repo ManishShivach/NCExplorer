@@ -1,0 +1,26 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/url';
+---
+<Base title="Page not found" description="This page does not exist on the NCExplorer website." noindex>
+  <section class="section">
+    <div class="container notfound">
+      <p class="eyebrow">Error 404</p>
+      <h1>This page could not be found</h1>
+      <p class="lead">The link may be out of date, or the address may have a typo.</p>
+      <ul>
+        <li><a href={url('/')}>Home</a></li>
+        <li><a href={url('/download/')}>Download</a></li>
+        <li><a href={url('/docs/')}>Documentation</a></li>
+        <li><a href={url('/features/')}>Features</a></li>
+      </ul>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .notfound { max-width: 640px; }
+  .notfound h1 { font-size: var(--text-5xl); }
+  .notfound .lead { margin-top: var(--space-4); }
+  .notfound ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin-top: var(--space-6); font-weight: 600; }
+</style>

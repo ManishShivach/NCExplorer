@@ -1,0 +1,58 @@
+---
+import Base from '../layouts/Base.astro';
+import { Picture, getImage } from 'astro:assets';
+import { GALLERY } from '../data/screenshots';
+import { url } from '../lib/url';
+
+const items = await Promise.all(
+  GALLERY.map(async (shot) => ({ shot, full: await getImage({ src: shot.src, width: Math.min(2400, shot.src.width), format: 'webp' }) }))
+);
+---
+<Base title="Screenshots" description="Screenshots of NCExplorer: the main window, the model builder, layers on the map canvas and the eight map projections.">
+  <header class="page-head container">
+    <p class="eyebrow">Screenshots</p>
+    <h1>See NCExplorer at work</h1>
+    <p class="lead">Real screenshots of the desktop app. Select an image to view it larger; use the arrow keys to move between images.</p>
+  </header>
+
+  <section class="section section--tight">
+    <ul class="gallery container">
+      {items.map(({ shot, full }, i) => (
+        <li class:list={{ 'gallery__wide': shot.id === 'projections' }}>
+          <figure>
+            <a class:list={['shot', { 'shot--light': shot.id === 'projections' }]} href={full.src} data-lightbox={shot.id} data-caption={shot.caption} data-alt={shot.alt} data-title={shot.title} aria-label={`${shot.title}: open larger image`}>
+              <Picture
+                src={shot.src}
+                alt={shot.alt}
+                widths={[480, 800, 1200, 1600].filter((w) => w <= shot.src.width)}
+                sizes={shot.id === 'projections' ? '(min-width: 1200px) 1150px, 100vw' : '(min-width: 1200px) 570px, (min-width: 768px) 48vw, 100vw'}
+                formats={['avif', 'webp']}
+                fallbackFormat="png"
+                loading={i < 2 ? 'eager' : 'lazy'}
+              />
+            </a>
+            <figcaption>
+              <strong>{shot.title}.</strong> {shot.caption}
+            </figcaption>
+          </figure>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="section section--surface section--tight">
+    <div class="container note">
+      <p class="muted">Want to see a feature in action that isn’t shown here? The <a href={url('/features/')}>Features page</a> describes every part of the app.</p>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .gallery { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-7) var(--space-6); }
+  .gallery__wide { grid-column: 1 / -1; }
+  .gallery a { display: block; cursor: zoom-in; }
+  .gallery a:hover { border-color: var(--color-border-strong); }
+  .gallery figcaption { margin-top: var(--space-3); font-size: 0.9375rem; max-width: 75ch; }
+  .gallery figcaption strong { color: var(--color-text); }
+  @media (max-width: 767px) { .gallery { grid-template-columns: 1fr; } }
+</style>

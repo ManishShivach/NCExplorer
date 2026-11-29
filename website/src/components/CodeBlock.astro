@@ -1,0 +1,12 @@
+---
+// A command block with a copy button. The button stays hidden unless the
+// Clipboard API is available (see the script in Base.astro).
+// Pass copy={false} for output that is shown, not run (e.g. error messages).
+interface Props { code: string; label?: string; copy?: boolean }
+const { code, label = 'Command', copy = true } = Astro.props;
+const id = `code-${Math.random().toString(36).slice(2, 9)}`;
+---
+<div class:list={["code", { "code--nocopy": !copy }]}>
+  <pre tabindex="0" aria-label={label}><code id={id}>{code}</code></pre>
+  {copy && <button class="copy-btn" type="button" data-copy={id} hidden>Copy</button>}
+</div>

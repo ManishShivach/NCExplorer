@@ -1,0 +1,52 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE } from '../data/site';
+import { url } from '../lib/url';
+---
+<Base title="About" description="About NCExplorer: a free, open-source, MIT-licensed desktop app by Manish Shivach that makes climate data analysis with CDO accessible to students and researchers.">
+  <header class="page-head container">
+    <p class="eyebrow">About</p>
+    <h1>About NCExplorer</h1>
+    <p class="lead">An open-source desktop tool that makes scientific climate data exploration and geospatial analysis more accessible.</p>
+  </header>
+
+  <section class="section section--tight">
+    <div class="container prose">
+      <h2>Why it exists</h2>
+      <p>
+        Climate model output is usually processed with CDO, a powerful command-line toolkit with hundreds of operators.
+        That power comes with a steep start: terse syntax, intermediate files to name, and a few operators that succeed
+        while quietly producing the wrong result. NCExplorer puts the whole toolkit behind a desktop interface with a map,
+        checks for the common silent failures, and keeps a reproducible record of every step.
+      </p>
+      <p>
+        It is built for civil engineering and climate science students, researchers, environmental and geospatial
+        scientists, and educators who want to work with real climate data without first becoming shell experts.
+      </p>
+
+      <h2>Free and open source</h2>
+      <p>
+        NCExplorer is free for everyone. There are no paid plans, accounts or trials. The source code
+        is published on <a href={SITE.repoUrl} rel="noopener">GitHub</a> under the
+        <a href={SITE.licenseUrl} rel="noopener">MIT License</a>, so you can use, study, modify and share it.
+      </p>
+
+      <h2>Who makes it</h2>
+      <p>NCExplorer is developed by {SITE.author}. Contributions, bug reports and ideas are welcome on <a href={SITE.issuesUrl} rel="noopener">GitHub Issues</a>.</p>
+
+      <h2>Built on</h2>
+      <ul>
+        <li><a href={SITE.cdoUrl} rel="noopener">CDO — Climate Data Operators</a>, by Uwe Schulzweida and contributors at the Max Planck Institute for Meteorology, which does the data processing (BSD 3-Clause License).</li>
+        <li>PyQt6 for the interface; Cartopy and matplotlib for the map; xarray, netCDF4 and cftime for NetCDF; rasterio and geopandas for GIS formats.</li>
+        <li>Map tiles from the open, keyless providers listed in the app’s basemap menu.</li>
+      </ul>
+      <p class="small muted">Each library is used under its own license; see the repository for details.</p>
+
+      <h2>This website</h2>
+      <p>
+        This site is static, sets no cookies and loads nothing from third parties. See <a href={url('/privacy/')}>Privacy and cookies</a>
+        and <a href={url('/security/')}>Security</a>.
+      </p>
+    </div>
+  </section>
+</Base>

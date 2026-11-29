@@ -1,0 +1,43 @@
+{
+  "_comment": "PREVIEW ONLY. Fake data for designing the 'installer available' state with `npm run dev:preview-releases`. Not a real release. URLs use the reserved .invalid domain and cannot resolve. The build refuses to run with this fixture enabled.",
+  "schemaVersion": 1,
+  "repository": "ManishShivach/NCExplorer",
+  "releasesPageUrl": "https://github.com/ManishShivach/NCExplorer/releases",
+  "source": "preview-fixture",
+  "checkedAt": "2000-01-01T00:00:00Z",
+  "releases": [
+    {
+      "tag": "v0.0.0-preview",
+      "name": "PREVIEW ONLY - not a real release",
+      "version": "0.0.0-preview",
+      "publishedAt": "2000-01-01T00:00:00Z",
+      "prerelease": false,
+      "htmlUrl": "https://example.invalid/preview-only/release",
+      "notes": "PREVIEW ONLY. This text demonstrates how release notes are displayed.\n\n## Changes\n\n- Example change one\n- Example change two\n\n## Known issues\n\n- Example known issue",
+      "assets": [
+        {
+          "name": "NCExplorer-0.0.0-preview-macos-arm64.dmg",
+          "platform": "macos",
+          "arch": "arm64",
+          "format": "dmg",
+          "size": 123456789,
+          "url": "https://example.invalid/preview-only/NCExplorer-0.0.0-preview-macos-arm64.dmg",
+          "updatedAt": "2000-01-01T00:00:00Z",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "sha256Source": "sidecar"
+        },
+        {
+          "name": "NCExplorer-0.0.0-preview-windows-x64-setup.exe",
+          "platform": "windows",
+          "arch": "x64",
+          "format": "exe",
+          "size": 98765432,
+          "url": "https://example.invalid/preview-only/NCExplorer-0.0.0-preview-windows-x64-setup.exe",
+          "updatedAt": "2000-01-01T00:00:00Z",
+          "sha256": null,
+          "sha256Source": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+---
+// Compact, honest platform list for the homepage. Availability comes only
+// from the GitHub Releases metadata.
+import { PLATFORMS } from '../data/platforms';
+import { assetsFor, latestRelease, formatBytes } from '../lib/releases';
+import { url } from '../lib/url';
+---
+<ul class="platforms">
+  {PLATFORMS.map((p) => {
+    const assets = assetsFor(p.id);
+    return (
+      <li data-os-row={p.id}>
+        <div class="platforms__name">
+          <span class="platforms__title">{p.name} <span class="platforms__badge" data-os-badge hidden>Your system</span></span>
+          <span class="platforms__detail">
+            {assets.length
+              ? `${assets.map((a) => a.format ?? a.name).join(', ')} · version ${latestRelease!.version} · ${formatBytes(assets[0].size)}`
+              : 'Run from source for now'}
+          </span>
+        </div>
+        {assets.length
+          ? <span class="status status--available">Available</span>
+          : <span class="status status--unavailable">Not yet available</span>}
+        <a class="link-arrow" href={url(`/download/#${p.id}`)}>Details<span class="visually-hidden"> for {p.name}</span></a>
+      </li>
+    );
+  })}
+</ul>
+
+<style>
+  .platforms { list-style: none; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg); overflow: hidden; }
+  .platforms li {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-4);
+    padding: 1rem 1.25rem; border-bottom: 1px solid var(--color-border);
+  }
+  .platforms li:last-child { border-bottom: 0; }
+  .platforms li:global(.is-recommended) { background: var(--color-surface); }
+  .platforms__name { display: flex; flex-direction: column; min-width: 0; }
+  .platforms__title { font-weight: 600; font-size: var(--text-lg); }
+  .platforms__badge { margin-left: 0.35rem; font-size: 0.75rem; font-weight: 600; color: var(--color-accent); }
+  .platforms__badge[hidden] { display: none; }
+  .platforms__detail { color: var(--color-text-muted); font-size: var(--text-sm); }
+  @media (max-width: 479px) {
+    .platforms li { grid-template-columns: minmax(0, 1fr) auto; }
+    .platforms li .link-arrow { grid-column: 1 / -1; justify-self: start; }
+  }
+</style>

@@ -1,0 +1,113 @@
+---
+// Download card for the macOS PROJ repair script. Every figure on it comes
+// from the script file itself (read at build time) or from the hand-kept
+// status in src/data/macos-proj.ts. If the file is missing at build time,
+// the card says so instead of offering a link.
+import Icon from './Icon.astro';
+import CodeBlock from './CodeBlock.astro';
+import { repairScript, REPAIR_SCRIPT_NAME, REPAIR_SCRIPT_REPO_PATH } from '../lib/repair-script';
+import { MACOS_PROJ } from '../data/macos-proj';
+import { formatBytes } from '../lib/releases';
+import { url } from '../lib/url';
+
+const href = url(`/downloads/${REPAIR_SCRIPT_NAME}`);
+const shaId = 'repair-script-sha256';
+---
+<div class="script-card" role="group" aria-labelledby="script-card-title">
+  <div class="script-card__head">
+    <Icon name="code" class="script-card__icon" />
+    <h3 id="script-card-title">macOS PROJ repair script</h3>
+    <span class="script-card__tag">Advanced users · Developers</span>
+  </div>
+  <p class="script-card__note">
+    For one specific packaging problem: the pyproj / Rasterio PROJ conflict in a macOS NCExplorer app. It is a local
+    workaround, not a replacement for a correctly built release, and it does nothing on Windows or Linux.
+  </p>
+
+  <dl class="script-card__facts">
+    <div><dt>File name</dt><dd><code>{REPAIR_SCRIPT_NAME}</code> <span class="muted">(in the repository: <code>{REPAIR_SCRIPT_REPO_PATH}</code>)</span></dd></div>
+    <div><dt>Platform</dt><dd>macOS only</dd></div>
+    <div><dt>Intended for</dt><dd>Advanced users and developers who are comfortable in Terminal</dd></div>
+    <div>
+      <dt>Prerequisites</dt>
+      <dd>
+        Xcode Command Line Tools, which provide <code>otool</code>, <code>install_name_tool</code> and <code>python3</code> (3.8 or newer).
+        Free disk space for one extra copy of the app (the backup). No administrator password: the script refuses to run with <code>sudo</code>.
+      </dd>
+    </div>
+    <div>
+      <dt>Compatibility</dt>
+      <dd>
+        Checked against the layout of an {MACOS_PROJ.checkedAgainst}. On any other layout it stops without changing anything.
+        Intel Macs have not been checked.
+      </dd>
+    </div>
+    <div>
+      <dt>Status</dt>
+      <dd>
+        {MACOS_PROJ.scriptConfirmedOnMac
+          ? 'Confirmed on a Mac: a repaired app started and handled projections, GeoTIFF and shapefile layers.'
+          : 'Not yet confirmed on a Mac. Its logic has been tested on copies of a real build’s libraries, but no repaired app has yet been launched and checked. Treat it as an experiment.'}
+      </dd>
+    </div>
+    {repairScript.available && (
+      <>
+        <div><dt>Size</dt><dd>{formatBytes(repairScript.bytes)} · {repairScript.lines} lines of plain-text Bash (Unix line endings)</dd></div>
+        <div class="script-card__sha">
+          <dt>SHA-256</dt>
+          <dd>
+            <div class="code code--sha"><pre tabindex="0" aria-label="SHA-256 checksum of the repair script"><code id={shaId}>{repairScript.sha256}</code></pre><button class="copy-btn" type="button" data-copy={shaId} hidden>Copy</button></div>
+          </dd>
+        </div>
+      </>
+    )}
+  </dl>
+
+  {repairScript.available ? (
+    <>
+      <div class="script-card__actions">
+        <a class="btn btn--secondary" href={href} download={REPAIR_SCRIPT_NAME}>
+          <Icon name="download" />Download macOS PROJ Repair Script
+        </a>
+        <span class="small muted">Read it before you run it.</span>
+      </div>
+      <details class="tech">
+        <summary>Show the script ({repairScript.lines} lines)</summary>
+        <CodeBlock code={repairScript.content} label={`Contents of ${REPAIR_SCRIPT_NAME}`} copy={false} />
+      </details>
+      <p class="small muted script-card__verify">
+        Check the download against the SHA-256 above: <code>shasum -a 256 ~/Downloads/{REPAIR_SCRIPT_NAME}</code>
+      </p>
+    </>
+  ) : (
+    <div class="script-card__unavailable" role="note">
+      <span class="status status--unavailable">Download unavailable</span>
+      <p class="small muted">{repairScript.reason} The script is not offered until it can be published as the exact, reviewed file.</p>
+    </div>
+  )}
+</div>
+
+<style>
+  .script-card { border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-5); background: var(--color-bg); margin-top: var(--space-5); }
+  .script-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .script-card__head h3 { font-size: var(--text-xl); margin: 0; }
+  .script-card :global(.script-card__icon) { width: 22px; height: 22px; color: var(--color-accent); }
+  .script-card__tag { font-size: 0.75rem; font-weight: 600; color: var(--color-text-muted); background: var(--color-surface-strong); border-radius: 999px; padding: 0.15rem 0.6rem; }
+  .script-card__note { margin-top: var(--space-3); color: var(--color-text-muted); font-size: var(--text-sm); }
+  .script-card__facts { display: grid; gap: 0; margin: var(--space-4) 0 0; border-top: 1px solid var(--color-border); font-size: var(--text-sm); }
+  .script-card__facts > div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: var(--space-3); padding: 0.6rem 0; border-bottom: 1px solid var(--color-border); }
+  .script-card__facts dt { font-weight: 600; }
+  .script-card__facts dd { margin: 0; min-width: 0; }
+  .code--sha { font-size: 0.8125rem; }
+  .code--sha pre { padding: 0.5rem 4.5rem 0.5rem 0.75rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .script-card__actions .btn { text-align: left; }
+  .script-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); margin-top: var(--space-5); }
+  .script-card .tech { margin-top: var(--space-4); }
+  .script-card .tech :global(pre) { max-height: 28rem; }
+  .script-card__verify { margin-top: var(--space-3); overflow-wrap: anywhere; }
+  .script-card__unavailable { margin-top: var(--space-5); display: grid; gap: var(--space-2); justify-items: start; }
+  @media (max-width: 539px) {
+    .script-card { padding: var(--space-4); }
+    .script-card__facts > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  }
+</style>

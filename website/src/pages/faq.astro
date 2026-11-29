@@ -1,0 +1,541 @@
+---
+import Base from '../layouts/Base.astro';
+import CodeBlock from '../components/CodeBlock.astro';
+import Icon from '../components/Icon.astro';
+import RepairScriptCard from '../components/RepairScriptCard.astro';
+import { SITE } from '../data/site';
+import { MACOS_PROJ } from '../data/macos-proj';
+import { latestRelease, formatDate } from '../lib/releases';
+import { REPAIR_SCRIPT_NAME, REPAIR_SCRIPT_REPO_PATH } from '../lib/repair-script';
+import { url } from '../lib/url';
+
+const categories = [
+  { id: 'macos', title: 'macOS installation & troubleshooting' },
+  { id: 'general', title: 'General' },
+];
+
+const fixed = MACOS_PROJ.fixedReleaseVersion;
+const reviewed = formatDate(MACOS_PROJ.reviewed);
+---
+<Base title="FAQ" description="Frequently asked questions about NCExplorer, including how to understand and fix macOS start-up errors caused by a PROJ library conflict between pyproj and Rasterio.">
+  <header class="page-head container">
+    <p class="eyebrow">Help</p>
+    <h1>Frequently Asked Questions (FAQ)</h1>
+    <p class="lead">
+      Short answers first, technical details underneath for those who want them. If your question is not here, see the
+      <a href={url('/docs/')}>documentation</a> or ask on <a href={SITE.issuesUrl} rel="noopener">GitHub Issues</a>.
+    </p>
+  </header>
+
+  <div class="container faq">
+    <div class="faq__tools">
+      <nav class="faq__cats" aria-label="FAQ categories">
+        {categories.map((c) => <a href={`#${c.id}`}>{c.title}</a>)}
+      </nav>
+      <div class="faq__search" data-faq-search hidden>
+        <label for="faq-filter" class="visually-hidden">Filter questions</label>
+        <Icon name="search" class="faq__search-icon" />
+        <input id="faq-filter" type="search" placeholder="Filter questions, e.g. “symbol” or “damaged”" autocomplete="off" spellcheck="false" />
+      </div>
+      <p class="faq__count small muted" data-faq-count aria-live="polite"></p>
+    </div>
+
+    <!-- ===================== macOS ===================== -->
+    <section class="faq-cat" id="macos" aria-labelledby="macos-title" data-faq-cat>
+      <div class="faq-cat__head">
+        <h2 id="macos-title">macOS installation &amp; troubleshooting</h2>
+        <p>
+          Some NCExplorer macOS builds can fail at start-up because of a <strong>PROJ library conflict between pyproj and
+          Rasterio</strong>. A correctly packaged app is the proper fix. The repair script described below is an advanced,
+          local troubleshooting option for compatible builds.
+        </p>
+        <div class="callout callout--info faq-status">
+          <strong>Current status (reviewed {reviewed})</strong>
+          <p>
+            {fixed
+              ? <>NCExplorer {fixed} has been checked on a Mac and does not have this problem. Get it from the <a href={url('/download/')}>Download page</a>.</>
+              : latestRelease
+                ? <>No published release has yet been confirmed to be free of this problem.</>
+                : <>No NCExplorer release has been published on GitHub yet, so no release can be described as fixed.</>}
+            {' '}
+            {MACOS_PROJ.scriptConfirmedOnMac
+              ? 'The repair script has been confirmed to work on a Mac.'
+              : 'The repair script has not yet been confirmed to make the app start on a Mac.'}
+          </p>
+        </div>
+      </div>
+
+      <div class="faq-list">
+        <!-- Q1 -->
+        <details class="faq-item" id="why-macos-fails" data-faq-item>
+          <summary><span class="faq-q">Why does NCExplorer fail to launch on macOS?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <p>
+              The macOS app is a Python program with everything it needs packed inside <code>NCExplorer.app</code>, including
+              several geospatial libraries. In some builds, two of those libraries pick up the wrong copy of a third one, and the
+              app stops right after the splash screen with an <strong>Import Error</strong> window that says
+              “Failed to import modules” and “Symbol not found”.
+            </p>
+            <p>The libraries involved, in plain terms:</p>
+            <ul>
+              <li><strong>PROJ</strong> converts coordinates between map projections, for example from latitude and longitude to the Robinson projection.</li>
+              <li><strong>pyproj</strong> is how Python talks to PROJ. NCExplorer uses it for map projections.</li>
+              <li><strong>GDAL</strong> reads and writes geographic file formats such as GeoTIFF and shapefiles.</li>
+              <li><strong>Rasterio</strong> is how Python talks to GDAL for raster data such as GeoTIFF. <strong>Fiona</strong> does the same for vector files such as shapefiles.</li>
+            </ul>
+            <p>
+              pyproj and Rasterio each bring <em>their own private copy</em> of PROJ, built differently. If either package loads the
+              other’s copy, it cannot find what it needs and the app stops.
+            </p>
+            <p>
+              <strong>This is a problem with how the app was packaged, not with your climate data.</strong> It happens while the app
+              starts, before any file is opened, so your NetCDF files are not the cause and are not affected.
+            </p>
+            <details class="tech">
+              <summary>Technical details</summary>
+              <div class="tech__body">
+                <p>
+                  The app is built with PyInstaller by <code>build.py</code>. Each wheel’s private <code>.dylibs</code> folder is
+                  collected into <code>Contents/Frameworks/&lt;package&gt;/__dot__dylibs</code>, and PyInstaller also creates
+                  top-level links in <code>Contents/Frameworks</code> named after each library file. pyproj and Rasterio both ship
+                  a file called <code>libproj.25.9.8.1.dylib</code>, so only one of them can own that top-level name. A reference
+                  that goes through the shared name (<code>@rpath/libproj.25.9.8.1.dylib</code>) gets whichever copy owns it.
+                </p>
+                <p>
+                  Seen with Python 3.13, pyproj 3.8.0, Rasterio 1.5.2 and PROJ 9.8.1. In the 1.0.0 build we inspected, Fiona
+                  carries PROJ 9.4.1 under a different file name, so it does not collide.
+                </p>
+              </div>
+            </details>
+          </div>
+        </details>
+
+        <!-- Q2 -->
+        <details class="faq-item" id="symbol-proj-context-create" data-faq-item>
+          <summary><span class="faq-q">What does “Symbol not found: _proj_context_create” mean?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <CodeBlock copy={false} label="Example error" code={`Failed to import modules:
+Symbol not found: _proj_context_create
+  Referenced from: …/pyproj/_context.cpython-313-darwin.so
+  Expected in:     …/rasterio/__dot__dylibs/libproj.25.9.8.1.dylib`} />
+            <p>
+              A <em>symbol</em> is the name of a function inside a library. pyproj asked PROJ for the function
+              <code>proj_context_create</code>, but it was handed <strong>Rasterio’s</strong> copy of PROJ, which does not have a
+              function by that name. The last line of the message shows where it looked.
+            </p>
+            <p>
+              Why can two different libraries have the same file name? The name only records the PROJ version (9.8.1), not who
+              built it or how. Rasterio builds its PROJ with every function name prefixed, so in its copy the same function is
+              called <code>internal_proj_context_create</code>. Same version, same file name, different names inside.
+            </p>
+            <details class="tech">
+              <summary>Technical details</summary>
+              <div class="tech__body">
+                <p>
+                  We checked the two copies in a 1.0.0 build with a Mach-O reader: pyproj’s <code>libproj.25.9.8.1.dylib</code>
+                  exports <code>_proj_context_create</code> and <code>_geod_init</code>; Rasterio’s exports
+                  <code>_internal_proj_context_create</code> and <code>_internal_geod_init</code> instead. Both copies have the same
+                  install name, <code>@rpath/libproj.25.9.8.1.dylib</code>.
+                </p>
+              </div>
+            </details>
+          </div>
+        </details>
+
+        <!-- Q3 -->
+        <details class="faq-item" id="symbol-internal-geod-init" data-faq-item>
+          <summary><span class="faq-q">What does “Symbol not found: _internal_geod_init” mean?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <CodeBlock copy={false} label="Example error" code={`Failed to import modules:
+Symbol not found: _internal_geod_init
+  Referenced from: …/rasterio/__dot__dylibs/libgdal.38.3.12.2.dylib
+  Expected in:     …/pyproj/__dot__dylibs/libproj.25.9.8.1.dylib`} />
+            <p>
+              It is the same conflict in the opposite direction. Rasterio’s GDAL needs the <code>internal_</code>-prefixed functions
+              from Rasterio’s own PROJ, but it was given <strong>pyproj’s</strong> copy, which only has the unprefixed names.
+            </p>
+            <p>
+              This error typically appears after only the first problem has been “fixed” by pointing the shared PROJ name at
+              pyproj’s copy: pyproj then works, and Rasterio breaks instead. A real fix has to make <strong>each package use its
+              own copy</strong>, pyproj → pyproj’s PROJ and Rasterio’s GDAL → Rasterio’s PROJ, at the same time. That is what the
+              current repair script does, and it replaces an earlier version that only handled the pyproj side.
+            </p>
+          </div>
+        </details>
+
+        <!-- Q4 -->
+        <details class="faq-item" id="fix-proj-error" data-faq-item>
+          <summary><span class="faq-q">How can I fix the macOS PROJ library error?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <div class="path path--recommended">
+              <p class="path__label">Recommended</p>
+              <h3>Install a corrected NCExplorer release</h3>
+              {fixed ? (
+                <p>
+                  NCExplorer {fixed} has been checked on a Mac and starts normally. Download it from the
+                  <a href={url('/download/#macos')}>Download page</a> or <a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>,
+                  replace your current copy, and you are done.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    This is the right fix for almost everyone, but <strong>no corrected release is available yet</strong>. When one
+                    has been checked to start and to handle projections, GeoTIFF and shapefile layers on a Mac, it will be named
+                    here and offered on the <a href={url('/download/#macos')}>Download page</a>. You can also watch
+                    <a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>.
+                  </p>
+                  <p>
+                    In the meantime you can <a href={url('/download/#from-source')}>run NCExplorer from source</a>. That uses the
+                    Python packages as pip installs them, without the app-packaging step where this conflict arises.
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div class="path path--advanced">
+              <p class="path__label">Advanced</p>
+              <h3>Repair a local build with the script</h3>
+              <p>
+                For developers who built <code>NCExplorer.app</code> themselves with <code>build.py</code>, or advanced users with a
+                build that shows exactly the errors above. The script re-points each package at its own PROJ copy inside the app,
+                then re-signs the app for local use.
+              </p>
+
+              <h4>Before you start</h4>
+              <ul>
+                <li><strong>Review the script.</strong> Only run it if it came from this site or the NCExplorer repository, and read it first. It is plain text; the card below shows it in full and lists its SHA-256 checksum.</li>
+                <li><strong>Install the Xcode Command Line Tools</strong> if you do not have them. <code>xcode-select -p</code> prints a folder if they are installed; otherwise run <code>xcode-select --install</code>.</li>
+                <li><strong>Quit NCExplorer</strong>, and make sure you have free disk space for one more copy of the app (the script makes a backup).</li>
+                <li><strong>Do not use <code>sudo</code>.</strong> The script refuses to run as root. If you cannot write to the app, copy it to a folder you own and repair the copy.</li>
+              </ul>
+
+              <h4>1. See what would change (changes nothing)</h4>
+              <CodeBlock label="Check the app without changing it" code={`cd ~/Desktop/NCExplorer
+bash ${REPAIR_SCRIPT_REPO_PATH} --check`} />
+              <p class="small muted">
+                Replace <code>~/Desktop/NCExplorer</code> with your NCExplorer project folder. If the script reports
+                “Nothing to change”, this is not the problem your app has; see <a href="#report-issue">how to report an issue</a>.
+              </p>
+
+              <h4>2. Repair and launch</h4>
+              <CodeBlock label="Repair dist/NCExplorer.app and launch it" code={`cd ~/Desktop/NCExplorer
+
+bash ${REPAIR_SCRIPT_REPO_PATH}
+
+./dist/NCExplorer.app/Contents/MacOS/NCExplorer`} />
+              <p>
+                With no argument the script repairs <code>dist/NCExplorer.app</code> in the current folder. For an app somewhere
+                else, or if you downloaded the script instead of using the copy in the repository, give the app’s path:
+              </p>
+              <CodeBlock label="Repair an app at another path" code={`bash ~/Downloads/${REPAIR_SCRIPT_NAME} --check /path/to/NCExplorer.app
+bash ~/Downloads/${REPAIR_SCRIPT_NAME} /path/to/NCExplorer.app`} />
+
+              <h4>What the script does</h4>
+              <ol>
+                <li>Checks that the app has the layout it was written for. If not, it stops and changes nothing.</li>
+                <li>Lists PROJ references inside the app’s pyproj and Rasterio folders that point at the wrong copy. If there are none, it stops without making a backup or changing anything.</li>
+                <li>Copies the whole app to <code>NCExplorer-backup.app</code> next to it. An existing backup is never overwritten.</li>
+                <li>Re-points only those references at the same package’s own copy. No library is deleted, renamed or replaced.</li>
+                <li>Re-signs the changed files and the app with an <em>ad-hoc</em> signature and verifies it.</li>
+              </ol>
+
+              <h4>Check that it worked</h4>
+              <ul>
+                <li>Start the app from Terminal (the last command above), so any error is printed there.</li>
+                <li>The app should open without an Import Error. Then open a NetCDF file, switch the map to another projection, and add a GeoTIFF and a shapefile layer.</li>
+                <li>If it still fails, restore the backup (the script prints the exact commands) and <a href="#report-issue">report the issue</a> with the Terminal output.</li>
+              </ul>
+
+              <div class="callout faq-note">
+                <strong>About signing</strong>
+                <p>
+                  An ad-hoc signature is enough to run the repaired app on your own Mac. It does not make the app suitable for
+                  sharing: public macOS releases need proper Developer ID signing and notarization, which this script does not
+                  provide.
+                </p>
+              </div>
+
+              <RepairScriptCard />
+            </div>
+          </div>
+        </details>
+
+        <!-- Q5 -->
+        <details class="faq-item" id="repair-and-data" data-faq-item>
+          <summary><span class="faq-q">Will this repair delete my NetCDF files or climate datasets?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <p>
+              No, it is not designed to touch them. The script only reads and changes files <strong>inside the
+              <code>.app</code> you point it at</strong>, and creates one backup copy of that app next to it. It does not open,
+              move or change data files, NCExplorer projects or your settings, it never deletes anything, and it does not use
+              administrator rights.
+            </p>
+            <p>
+              It changes only a few library references inside the app, and only after the backup exists. To undo the repair,
+              quit NCExplorer and put the backup back, for example:
+            </p>
+            <CodeBlock label="Restore the backup" code={`cd ~/Desktop/NCExplorer/dist
+mv NCExplorer.app NCExplorer-repaired.app
+mv NCExplorer-backup.app NCExplorer.app`} />
+            <p class="small muted">
+              No tool can promise to behave identically on every Mac, so keep your usual backups of important data, as you would
+              before any system change. Delete <code>NCExplorer-backup.app</code> yourself once you no longer need it.
+            </p>
+          </div>
+        </details>
+
+        <!-- Q6 -->
+        <details class="faq-item" id="windows-linux" data-faq-item>
+          <summary><span class="faq-q">Does the fix work on Windows and Linux?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <p>
+              No. The errors described here, and the script, are specific to the <strong>macOS app bundle</strong>
+              (<code>.app</code>) built with PyInstaller. The script uses macOS-only tools (<code>otool</code>,
+              <code>install_name_tool</code>, <code>codesign</code>) and refuses to run on any other system.
+            </p>
+            <p>
+              Windows and Linux builds package their libraries differently. If you see a similar “symbol not found” or
+              “DLL load failed” error there, please <a href="#report-issue">report it</a> rather than trying this script.
+            </p>
+          </div>
+        </details>
+
+        <!-- Q7 -->
+        <details class="faq-item" id="macos-damaged" data-faq-item>
+          <summary><span class="faq-q">Why does macOS say that NCExplorer is damaged and cannot be opened?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <p>
+              That message is a <strong>separate issue</strong> from the PROJ error. Three different situations can look alike,
+              and each has its own fix:
+            </p>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Three kinds of macOS start-up problems">
+              <table>
+                <thead><tr><th scope="col">What you see</th><th scope="col">What it means</th><th scope="col">What to do</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td>A macOS dialog <em>before</em> the app starts: “NCExplorer is damaged and can’t be opened. You should move it to the Trash.”</td>
+                    <td><strong>Gatekeeper / quarantine.</strong> Current macOS builds are signed ad hoc and not notarized, and macOS marks downloaded copies with a quarantine flag. The app is usually not actually damaged.</td>
+                    <td>Only for a copy you downloaded from the official <a href={url('/download/')}>Download page</a> or <a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>, and whose checksum matches: copy it to Applications, then run the command below once.</td>
+                  </tr>
+                  <tr>
+                    <td>The splash screen appears, then an <strong>Import Error</strong> window: “Failed to import modules … Symbol not found”.</td>
+                    <td><strong>Python / native-library import error.</strong> macOS let the app start; a library inside it failed to load.</td>
+                    <td>Clearing the quarantine flag will not help. See <a href="#symbol-proj-context-create">the PROJ questions above</a>.</td>
+                  </tr>
+                  <tr>
+                    <td>The download’s SHA-256 does not match the published value, the file will not open at all, or <code>codesign --verify</code> reports a failure.</td>
+                    <td><strong>Actual corruption or a modified file.</strong> The copy you have is not the one that was published.</td>
+                    <td>Do not clear the quarantine flag. Delete it, download again from the official page and <a href={url('/download/#verify')}>verify the checksum</a>. If it keeps happening, <a href={url('/security/')}>report it</a>.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>For the first case, as described in the <a href={`${SITE.repoUrl}#opening-a-downloaded-release-on-macos`} rel="noopener">README</a>:</p>
+            <CodeBlock code="xattr -dr com.apple.quarantine /Applications/NCExplorer.app" label="Clear the quarantine flag" />
+            <p class="small muted">A copy you built yourself with <code>build.py</code> is never quarantined, so this does not apply to local builds.</p>
+          </div>
+        </details>
+
+        <!-- Q8 -->
+        <details class="faq-item" id="report-issue" data-faq-item>
+          <summary><span class="faq-q">How do I report an issue that the repair does not resolve?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a">
+            <p>Open an issue on <a href={SITE.issuesUrl} rel="noopener">GitHub Issues</a> and include:</p>
+            <ul>
+              <li>your macOS version, and whether your Mac has Apple silicon or an Intel processor;</li>
+              <li>the NCExplorer version;</li>
+              <li>how you installed it (downloaded release, your own <code>build.py</code> build, or from source);</li>
+              <li>the exact error message;</li>
+              <li>the relevant Terminal output, including the output of the repair script if you ran it.</li>
+            </ul>
+            <p>These commands print the first two items and start the app so that its errors appear in Terminal:</p>
+            <CodeBlock label="Collect system details and start NCExplorer from Terminal" code={`sw_vers
+uname -m
+/Applications/NCExplorer.app/Contents/MacOS/NCExplorer`} />
+            <p class="small muted">
+              <code>uname -m</code> prints <code>arm64</code> on Apple silicon and <code>x86_64</code> on Intel. Use the path to your
+              app if it is not in Applications.
+            </p>
+            <div class="callout faq-note">
+              <strong>Before posting logs</strong>
+              <p>
+                Issues are public. Remove anything private: replace your home folder (<code>/Users/yourname</code>) with
+                <code>~</code>, and leave out file and folder names you would rather not share, passwords, tokens and keys.
+                Security problems belong on the <a href={url('/security/')}>Security page</a>, not in a public issue.
+              </p>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== General ===================== -->
+    <section class="faq-cat" id="general" aria-labelledby="general-title" data-faq-cat>
+      <div class="faq-cat__head">
+        <h2 id="general-title">General</h2>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item" id="is-it-free" data-faq-item>
+          <summary><span class="faq-q">Is NCExplorer really free?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a"><p>Yes. It is open source under the MIT License. There are no paid plans, accounts or trials.</p></div>
+        </details>
+        <details class="faq-item" id="data-sent" data-faq-item>
+          <summary><span class="faq-q">Does NCExplorer send any data anywhere?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a"><p>No. It has no telemetry and no accounts. When you choose an online basemap, map tiles are downloaded from that provider; the two offline basemaps need no network at all.</p></div>
+        </details>
+        <details class="faq-item" id="need-cdo" data-faq-item>
+          <summary><span class="faq-q">Do I need to know CDO?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a"><p>No. Operators are searchable by what they do, and each has a form with its parameters. Knowing CDO helps, and every command NCExplorer runs is recorded in the session log, so it is also a way to learn it.</p></div>
+        </details>
+        <details class="faq-item" id="cite" data-faq-item>
+          <summary><span class="faq-q">Can I use the results in a paper?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a"><p>The computation is done by CDO itself. Export your session as a script or notebook so others can reproduce it, and cite CDO as well as NCExplorer.</p></div>
+        </details>
+        <details class="faq-item" id="windows-installer" data-faq-item>
+          <summary><span class="faq-q">Why is the Windows installer not available yet?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a"><p>CDO is not distributed as a native Windows program, so the installer has to set it up inside WSL. That installer exists but has not yet been tested on Windows. Running from source works in the meantime.</p></div>
+        </details>
+        <details class="faq-item" id="report-bug" data-faq-item>
+          <summary><span class="faq-q">How do I report a bug or a security problem?</span><Icon name="chevron" class="faq-chevron" /></summary>
+          <div class="faq-a"><p>Bugs: <a href={SITE.issuesUrl} rel="noopener">GitHub Issues</a>. Security problems: see the <a href={url('/security/')}>Security page</a>. Please do not report them in public issues.</p></div>
+        </details>
+      </div>
+    </section>
+
+    <p class="faq__empty" data-faq-empty hidden>
+      No questions match your filter. Try another word, or <a href={SITE.issuesUrl} rel="noopener">ask on GitHub Issues</a>.
+    </p>
+  </div>
+</Base>
+
+<script>
+  const items = Array.from(document.querySelectorAll<HTMLDetailsElement>('[data-faq-item]'));
+  const narrow = window.matchMedia('(max-width: 767px)');
+
+  // On small screens, keep one question open at a time so the page stays short.
+  items.forEach((item) => {
+    item.addEventListener('toggle', () => {
+      if (!item.open || !narrow.matches) return;
+      items.forEach((other) => { if (other !== item && other.open) other.open = false; });
+    });
+  });
+
+  // Open the question named in the URL (#id), including links within the page.
+  const openFromHash = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (!id) return;
+    const target = document.getElementById(id);
+    const item = target?.closest<HTMLDetailsElement>('[data-faq-item]');
+    if (!item) return;
+    item.open = true;
+    if (target === item) item.scrollIntoView({ block: 'start' });
+  };
+  openFromHash();
+  window.addEventListener('hashchange', openFromHash);
+
+  // Filter: progressive enhancement; hidden unless this script runs.
+  const box = document.querySelector<HTMLElement>('[data-faq-search]');
+  const input = document.getElementById('faq-filter') as HTMLInputElement | null;
+  const count = document.querySelector<HTMLElement>('[data-faq-count]');
+  const empty = document.querySelector<HTMLElement>('[data-faq-empty]');
+  const cats = Array.from(document.querySelectorAll<HTMLElement>('[data-faq-cat]'));
+  if (box && input && count && empty) {
+    box.hidden = false;
+    const text = new Map(items.map((i) => [i, (i.textContent ?? '').toLowerCase()]));
+    let timer: number | undefined;
+    const apply = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      items.forEach((i) => {
+        const match = words.every((w) => text.get(i)!.includes(w));
+        i.hidden = !match;
+        if (match) shown++;
+      });
+      cats.forEach((c) => { c.hidden = !c.querySelector('[data-faq-item]:not([hidden])'); });
+      empty.hidden = shown > 0;
+      count.textContent = words.length ? `${shown} of ${items.length} questions match.` : '';
+    };
+    input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(apply, 120); });
+  }
+</script>
+
+<style>
+  .faq { padding-bottom: var(--space-9); max-width: 880px; min-width: 0; }
+  .faq__tools { display: grid; gap: var(--space-3); margin-bottom: var(--space-7); }
+  .faq__cats { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .faq__cats a {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 0.4rem 0.9rem;
+    border: 1px solid var(--color-border-strong); border-radius: 999px;
+    font-weight: 600; font-size: var(--text-sm); text-decoration: none; color: var(--color-primary);
+  }
+  .faq__cats a:hover { border-color: var(--color-primary); background: var(--color-surface); color: var(--color-primary); }
+  .faq__search { position: relative; max-width: 30rem; }
+  .faq__search[hidden] { display: none; }
+  .faq__search :global(.faq__search-icon) { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--color-text-muted); pointer-events: none; }
+  .faq__search input {
+    width: 100%; min-height: 44px; padding: 0.55rem 0.85rem 0.55rem 2.4rem;
+    font: inherit; color: var(--color-text); background: var(--color-bg);
+    border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm);
+  }
+  .faq__search input:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 1px; border-color: var(--color-primary); }
+  .faq__count:empty { display: none; }
+
+  .faq-cat { scroll-margin-top: calc(var(--header-h) + 1rem); }
+  .faq-cat[hidden] { display: none; }
+  .faq-cat + .faq-cat { margin-top: var(--space-8); }
+  .faq-cat__head { margin-bottom: var(--space-5); }
+  .faq-cat__head h2 { font-size: var(--text-3xl); }
+  .faq-cat__head > p { margin-top: var(--space-3); max-width: 70ch; }
+  .faq-status { margin-top: var(--space-4); font-size: var(--text-sm); }
+
+  .faq-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .faq-list > *, .faq-a > *, .path > * { min-width: 0; }
+  .faq-item { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); scroll-margin-top: calc(var(--header-h) + 1rem); }
+  .faq-item[hidden] { display: none; }
+  .faq-item > summary {
+    list-style: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+    min-height: 52px; padding: var(--space-3) var(--space-4);
+    font-weight: 600; border-radius: var(--radius-sm);
+  }
+  .faq-item > summary::-webkit-details-marker { display: none; }
+  .faq-item > summary:hover { background: var(--color-surface); }
+  .faq-item :global(.faq-chevron) { flex: none; width: 20px; height: 20px; color: var(--color-text-muted); transition: transform var(--ease); }
+  .faq-item[open] > summary :global(.faq-chevron) { transform: rotate(180deg); }
+  .faq-item[open] > summary { border-bottom: 1px solid var(--color-border); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+  .faq-q { min-width: 0; }
+
+  .faq-a { padding: var(--space-4) var(--space-4) var(--space-5); min-width: 0; }
+  .faq-a > * + * { margin-top: var(--space-4); }
+  .faq-a ul, .faq-a ol { display: grid; gap: var(--space-2); }
+  .faq-a h3 { font-size: var(--text-xl); }
+  .faq-a h4 { font-size: var(--text-base); margin-top: var(--space-5); }
+  .faq-a h4 + * { margin-top: var(--space-2); }
+  .faq-a td { min-width: 12rem; }
+
+  .tech { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
+  .tech > summary { cursor: pointer; padding: 0.5rem var(--space-4); font-size: var(--text-sm); font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+  .tech[open] > summary { border-bottom: 1px solid var(--color-border); }
+  .tech__body { padding: var(--space-3) var(--space-4) var(--space-4); font-size: var(--text-sm); }
+  .tech__body > * + * { margin-top: var(--space-3); }
+  .tech :global(.code) { border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+
+  .path { border-radius: var(--radius); padding: var(--space-5); }
+  .path > * + * { margin-top: var(--space-3); }
+  .path--recommended { border: 1px solid var(--color-border); border-left: 4px solid var(--color-accent); background: var(--color-surface); }
+  .path--advanced { border: 1px solid var(--color-border); }
+  .path + .path { margin-top: var(--space-5); }
+  .path__label { font-size: var(--text-sm); font-weight: 600; color: var(--color-accent); }
+  .path--advanced .path__label { color: var(--color-text-muted); }
+  .path__label + h3 { margin-top: var(--space-1); }
+  .path :global(.code) { margin-top: var(--space-2); }
+
+  .faq-note { font-size: var(--text-sm); }
+  .faq__empty { margin-top: var(--space-5); }
+  .faq__empty[hidden] { display: none; }
+
+  @media (max-width: 539px) {
+    .faq-a { padding-inline: var(--space-3); }
+    .path { padding: var(--space-4); }
+  }
+</style>

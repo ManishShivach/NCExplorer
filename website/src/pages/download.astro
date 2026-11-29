@@ -1,0 +1,195 @@
+---
+import Base from '../layouts/Base.astro';
+import AssetItem from '../components/AssetItem.astro';
+import FromSource from '../components/FromSource.astro';
+import CodeBlock from '../components/CodeBlock.astro';
+import OsDetect from '../components/OsDetect.astro';
+import Icon from '../components/Icon.astro';
+import { PLATFORMS, FORMAT_LABEL } from '../data/platforms';
+import { SITE } from '../data/site';
+import { url } from '../lib/url';
+import { releaseData, latestRelease, assetsFor, formatBytes, formatDate, isPreviewData } from '../lib/releases';
+
+const otherAssets = assetsFor('other');
+---
+<Base title="Download" description="Download NCExplorer for free — no account, no email. Installers come directly from the project's GitHub Releases, with SHA-256 checksums. You can also run it from source on macOS, Windows and Linux.">
+  <header class="page-head container">
+    <p class="eyebrow">Download</p>
+    <h1>Download NCExplorer</h1>
+    <p class="lead">Free for everyone. No account, no email, no sign-up. Installers come straight from the project’s GitHub Releases.</p>
+  </header>
+
+  <section class="container" aria-label="Recommended download">
+    <div class="recommend">
+      {PLATFORMS.map((p) => {
+        const a = assetsFor(p.id);
+        return (
+          <div data-os-only={p.id} hidden>
+            <p class="recommend__label">Your system looks like {p.name}</p>
+            {a.length ? (
+              <>
+                <p class="recommend__title">{p.name} · {a[0].format ? FORMAT_LABEL[a[0].format] ?? a[0].format : 'installer'} · {formatBytes(a[0].size)} · version {latestRelease!.version}</p>
+                <div class="recommend__actions">
+                  <a class="btn btn--primary" href={a[0].url} aria-label={`Download ${a[0].name}, ${formatBytes(a[0].size)}`}><Icon name="download" />Download for {p.name}</a>
+                  <a class="link-arrow" href={`#${p.id}`}>File details and install steps</a>
+                </div>
+              </>
+            ) : (
+              <>
+                <p class="recommend__title">No {p.name} installer is published yet.</p>
+                <p class="muted">You can <a href="#from-source">run NCExplorer from source</a> today. Installers will appear here automatically when they are published on <a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>.</p>
+              </>
+            )}
+          </div>
+        );
+      })}
+      <div data-os-only="unknown">
+        <p class="recommend__label">Choose your operating system</p>
+        <p class="recommend__title">NCExplorer is a desktop app for macOS, Windows and Linux.</p>
+        <p class="muted">
+          {latestRelease ? 'Pick your platform below.' : 'No installers are published yet. You can run NCExplorer from source on any of them today.'}
+        </p>
+      </div>
+      <nav class="recommend__switch" aria-label="Platforms">
+        <span class="small muted">Platforms:</span>
+        {PLATFORMS.map((p) => <a href={`#${p.id}`}>{p.name}</a>)}
+        <a href="#from-source">Run from source</a>
+      </nav>
+    </div>
+  </section>
+
+  <section class="section section--tight">
+    <div class="container platforms">
+      {PLATFORMS.map((p) => {
+        const assets = assetsFor(p.id);
+        return (
+          <section class="platform" id={p.id} data-os-row={p.id} aria-labelledby={`${p.id}-title`}>
+            <div class="platform__head">
+              <h2 id={`${p.id}-title`}>{p.name}</h2>
+              {assets.length
+                ? <span class="status status--available">Available</span>
+                : <span class="status status--unavailable">Not yet available</span>}
+              <span class="platform__badge" data-os-badge hidden>Your system</span>
+            </div>
+
+            {assets.length ? (
+              <>
+                {assets.map((a) => <AssetItem asset={a} release={latestRelease!} />)}
+                <div class="platform__install">
+                  <h3>Install</h3>
+                  {p.id === 'macos' && (
+                    <ol>
+                      <li>Open the downloaded <code>.dmg</code> and drag NCExplorer into Applications.</li>
+                      <li>
+                        Current macOS builds are signed ad hoc and are not notarized by Apple, so macOS may say
+                        “NCExplorer is damaged and can’t be opened”. The app is not damaged. Run this once in Terminal:
+                        <CodeBlock code="xattr -dr com.apple.quarantine /Applications/NCExplorer.app" label="Allow NCExplorer to open" />
+                      </li>
+                      <li>Open NCExplorer normally. This step is needed only once per downloaded copy.</li>
+                    </ol>
+                  )}
+                  {p.id === 'windows' && (
+                    <ol>
+                      <li>Run the installer. Windows may warn about an unrecognised publisher because the installer is not code-signed.</li>
+                      <li>The installer sets up CDO inside WSL (Windows Subsystem for Linux). Installing WSL can require a restart; setup continues afterwards.</li>
+                      <li>If CDO setup fails, repeat it from the Start Menu entry or by running <code>NCExplorer.exe --repair-cdo</code>.</li>
+                    </ol>
+                  )}
+                  {p.id === 'linux' && (
+                    <ol>
+                      <li>Linux builds do not include CDO. Install it first, for example <code>sudo apt install cdo</code> on Debian or Ubuntu.</li>
+                      <li>Then install or run the downloaded file as the release notes describe.</li>
+                    </ol>
+                  )}
+                  <p class="small muted">Before installing, you can <a href="#verify">verify the checksum</a>.</p>
+                </div>
+              </>
+            ) : (
+              <div class="platform__empty">
+                <p>{p.unavailableNote}</p>
+                <div class="platform__actions">
+                  <a class="btn btn--secondary btn--sm" href="#from-source">Run from source</a>
+                  <a class="btn btn--ghost btn--sm" href={SITE.releasesUrl} rel="noopener">GitHub Releases <Icon name="external" /></a>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+
+      {latestRelease && otherAssets.length > 0 && (
+        <section class="platform" aria-labelledby="other-title">
+          <div class="platform__head"><h2 id="other-title">Other files</h2></div>
+          <p class="muted">These files in the release could not be matched to a platform from their names.</p>
+          {otherAssets.map((a) => <AssetItem asset={a} release={latestRelease!} />)}
+        </section>
+      )}
+    </div>
+  </section>
+
+  <section class="section section--surface" id="from-source" aria-labelledby="from-source-title">
+    <div class="container">
+      <div class="section-head">
+        <h2 id="from-source-title">Run from source</h2>
+        <p class="lead">Works today on macOS, Windows and Linux. You need Python, CDO and a few minutes.</p>
+      </div>
+      <FromSource />
+    </div>
+  </section>
+
+  <section class="section" id="verify" aria-labelledby="verify-title">
+    <div class="container">
+      <div class="section-head">
+        <h2 id="verify-title">Verify your download</h2>
+        <p class="lead">A SHA-256 checksum confirms the file you downloaded is exactly the file that was published. Compare the output of one of these commands with the checksum shown next to the download.</p>
+      </div>
+      <div class="verify">
+        <div><h3>macOS</h3><CodeBlock code="shasum -a 256 ~/Downloads/<file name>" label="Checksum on macOS" /></div>
+        <div><h3>Windows (PowerShell)</h3><CodeBlock code="Get-FileHash $HOME\Downloads\<file name> -Algorithm SHA256" label="Checksum on Windows" /></div>
+        <div><h3>Linux</h3><CodeBlock code="sha256sum ~/Downloads/<file name>" label="Checksum on Linux" /></div>
+      </div>
+      <p class="muted verify-note">If the values differ, do not open the file: download it again from this page or GitHub Releases, and <a href={url('/security/')}>report it</a> if the mismatch persists.</p>
+    </div>
+  </section>
+
+  <section class="section section--surface section--tight">
+    <div class="container data-note">
+      <p class="small muted">
+        {isPreviewData
+          ? 'This page is showing preview release data for local design work.'
+          : <>{releaseData.checkedAt ? `Release information last checked ${formatDate(releaseData.checkedAt)} from ` : 'Release information comes from '}<a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>, the only source of NCExplorer downloads. No account, email or personal information is ever needed.</>}
+      </p>
+    </div>
+  </section>
+  <OsDetect />
+</Base>
+
+<style>
+  .recommend { border: 1px solid var(--color-border); border-left: 4px solid var(--color-accent); border-radius: var(--radius); padding: var(--space-5) var(--space-6); background: var(--color-surface); }
+  .recommend [hidden] { display: none; }
+  .recommend__label { font-size: var(--text-sm); font-weight: 600; color: var(--color-accent); }
+  .recommend__title { font-size: var(--text-2xl); font-weight: 700; margin-top: var(--space-1); line-height: 1.3; }
+  .recommend__title + p { margin-top: var(--space-2); }
+  .recommend__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-top: var(--space-4); }
+  .recommend__switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+  .recommend__switch a { font-weight: 600; font-size: var(--text-sm); padding-block: 0.4rem; }
+
+  .platforms { display: grid; gap: var(--space-5); }
+  .platform { border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-5) var(--space-6); scroll-margin-top: calc(var(--header-h) + 1rem); }
+  .platform:global(.is-recommended) { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+  .platform__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+  .platform__head h2 { font-size: var(--text-2xl); }
+  .platform__badge { font-size: var(--text-sm); font-weight: 600; color: var(--color-accent); }
+  .platform__badge[hidden] { display: none; }
+  .platform__empty p { color: var(--color-text-muted); max-width: 70ch; }
+  .platform__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+  .platform__install { margin-top: var(--space-5); }
+  .platform__install h3 { font-size: var(--text-lg); margin-bottom: var(--space-3); }
+  .platform__install ol { display: grid; gap: var(--space-3); max-width: 75ch; }
+  .platform__install .code { margin-top: var(--space-2); }
+  .platform__install > p { margin-top: var(--space-4); }
+
+  .verify { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); max-width: 760px; }
+  .verify h3 { font-size: var(--text-lg); margin-bottom: var(--space-2); }
+  .verify-note { margin-top: var(--space-5); max-width: 75ch; }
+</style>

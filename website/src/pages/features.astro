@@ -1,0 +1,272 @@
+---
+import Base from '../layouts/Base.astro';
+import Screenshot from '../components/Screenshot.astro';
+import CategoryGrid from '../components/CategoryGrid.astro';
+import Icon from '../components/Icon.astro';
+import { SHOTS } from '../data/screenshots';
+import { SITE, FACTS, readme } from '../data/site';
+import { url } from '../lib/url';
+
+const toc = [
+  ['operators', 'Operator catalog'],
+  ['guardrails', 'Guardrails'],
+  ['model-builder', 'Model builder'],
+  ['reproducibility', 'Reproducibility'],
+  ['batch', 'Batch processing'],
+  ['analysis', 'Analysis panels'],
+  ['map', 'Map canvas'],
+  ['formats', 'File formats'],
+  ['privacy', 'Privacy'],
+];
+const formats = [
+  ['NetCDF', '.nc, .nc4', 'Variable and time selection'],
+  ['HDF5', '.h5, .hdf5', 'Variables offered as selectable subdatasets'],
+  ['GeoTIFF', '.tif, .tiff', ''],
+  ['USGS DEM', '.dem', ''],
+  ['ENVI', '.dat', 'Needs its .hdr file'],
+  ['Idrisi raster', '.rst', ''],
+  ['Shapefile', '.shp', 'Needs .shx and .dbf beside it'],
+  ['GeoJSON', '.geojson, .json', ''],
+  ['GeoPackage', '.gpkg', 'Every layer is drawn'],
+  ['GML', '.gml', ''],
+  ['GPX', '.gpx', 'Waypoints, routes and tracks'],
+  ['KML / KMZ', '.kml, .kmz', 'Everywhere — read by the bundled KML parser'],
+  ['Idrisi vector', '.vct', 'From source with pyogrio installed'],
+];
+---
+<Base title="Features" description={`What NCExplorer does: all ${FACTS.operators} CDO operators, a visual model builder, guardrails for silent CDO failures, reproducible session logs, batch processing and a multi-projection map canvas.`}>
+  <header class="page-head container">
+    <p class="eyebrow">Features</p>
+    <h1>Everything in one window</h1>
+    <p class="lead">
+      NCExplorer combines CDO, a NetCDF-aware map and a record of every run. This page describes what the current
+      version does; the <a href={SITE.readmeUrl} rel="noopener">README on GitHub</a> has the full technical detail.
+    </p>
+    <nav class="toc" aria-label="On this page">
+      <ul>{toc.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}</ul>
+    </nav>
+  </header>
+
+  <section class="section feature-block" id="operators">
+    <div class="container split">
+      <div class="prose">
+        <h2>Operator catalog</h2>
+        <p>
+          NCExplorer exposes all {FACTS.operators} operators from CDO {FACTS.cdoVersion}’s own operator list, with
+          descriptions merged from the official CDO User Guide. Four ways in, guaranteed to offer exactly the same set:
+        </p>
+        <ul>
+          <li><strong>Category menus</strong> — the seventeen toolbar icons, ten curated operators on open, plus an “All …” submenu</li>
+          <li><strong>Toolbar search</strong> — loose name matching (<code>tmn</code> finds <code>timmean</code>) and description matching (“field mean” finds <code>fldmean</code>)</li>
+          <li><strong>Command palette</strong> — <kbd>Ctrl</kbd>+<kbd>K</kbd>, the same search full-window</li>
+          <li><strong>Model builder palette</strong> — <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, draggable into a graph</li>
+        </ul>
+        <p>
+          Every form is generated from one operator schema: multi-input operators draw one row per input, multi-output
+          operators get one destination per output, and parameters appear as the right control — checkboxes, drop-downs,
+          a grid picker, or a full editor for the <code>expr</code> family.
+        </p>
+        <p>
+          Nothing is silently missing. If your CDO build cannot run an operator (for example the plotting operators need
+          CDO built with MAGICS), it stays visible but disabled, with the reason.
+        </p>
+      </div>
+      <div><CategoryGrid compact /><p class="small muted grid-note">Operators per category in CDO {FACTS.cdoVersion}.</p></div>
+    </div>
+  </section>
+
+  <section class="section section--surface feature-block" id="guardrails">
+    <div class="container">
+      <div class="prose">
+        <h2>Guardrails: the failures CDO does not report</h2>
+        <p>Several CDO operators exit successfully while producing something wrong. NCExplorer checks for each of these, and says which one it found:</p>
+      </div>
+      <dl class="cards">
+        <div><dt>Units CDO never converts</dt><dd>Temperature indices read the field as Kelvin while their threshold is in °C; precipitation indices want an amount, not a rate. NCExplorer reads the file’s units and asks before the run.</dd></div>
+        <div><dt>Mismatched inputs</dt><dd><code>fldcor</code> and <code>fldcovar</code> silently truncate to the shorter series. Grid and time-step agreement between two inputs is checked first.</dd></div>
+        <div><dt>The wrong kind of field</dt><dd>Transformation operators can copy their input through unchanged when given the wrong field type. Spectral vs grid-point, Gaussian vs lon/lat and similar are checked before the run.</dd></div>
+        <div><dt>Hidden convergence failures</dt><dd><code>eof</code> can write an all-zero eigenvalue file after a warning on stderr. That warning is treated as a failure despite the exit code.</dd></div>
+        <div><dt>Operators that hang</dt><dd>Some operators never exit when a required parameter is blank. The form will not submit an empty required parameter.</dd></div>
+        <div><dt>Visible, cancellable runs</dt><dd>Runs stream to the console, can be cancelled, and the first failure in a chain stops the run and highlights the step that failed.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="section feature-block" id="model-builder">
+    <div class="container split split--media-wide">
+      <div class="prose">
+        <h2>Model builder</h2>
+        <p>
+          A real analysis is often four operators, and the intermediate files exist only because someone had to name
+          them. The model builder (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) lets you draw the graph instead —
+          including one input fanning out to two reductions and recombining, which is not a sequence at all.
+        </p>
+        <ul>
+          <li>Validation runs while you draw, not when you press Run</li>
+          <li>A live preview of the CDO commands as you connect nodes</li>
+          <li>A warning when two connected steps disagree about a CDO environment variable</li>
+          <li>Models save to <code>.ncmodel</code>, live inside <code>.ncx</code> projects, and export to a shell script, Makefile or notebook</li>
+          <li>Turn a recorded session into a model, then branch it</li>
+        </ul>
+      </div>
+      <Screenshot shot={SHOTS.modelBuilder} caption sizes="(min-width: 1200px) 680px, 100vw" />
+    </div>
+  </section>
+
+  <section class="section section--surface feature-block" id="reproducibility">
+    <div class="container split">
+      <div class="prose">
+        <h2>Reproducibility</h2>
+        <p>Every run lands in the session log with its full command, inputs, outputs and result. From there you can:</p>
+        <ul>
+          <li><strong>Replay</strong> a step, or the whole session, against the same or different inputs</li>
+          <li><strong>Save a project</strong> — <code>.ncx</code> files carry the loaded layers, the map state, the session log and any drawn models</li>
+          <li><strong>Export</strong> a session or a model as a shell script, a Makefile or a Jupyter notebook, so an analysis built in the GUI can leave it</li>
+        </ul>
+      </div>
+      <div class="prose" id="batch">
+        <h2>Batch processing</h2>
+        <p>
+          Point the batch dialog (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>) at a folder and it applies a recorded
+          session or a drawn model to every file in it, with configurable output names. Operators with several outputs
+          produce their full set of files for each input.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section feature-block" id="analysis">
+    <div class="container">
+      <div class="prose">
+        <h2>Analysis panels</h2>
+        <p>Dockable panels, each with its own shortcut:</p>
+      </div>
+      <div class="table-wrap panels" tabindex="0" role="region" aria-label="Analysis panels and shortcuts">
+        <table>
+          <thead><tr><th scope="col">Panel</th><th scope="col">Shortcut</th><th scope="col">What it shows</th></tr></thead>
+          <tbody>
+            <tr><td>Plot</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td>Time series at a clicked point or over a region</td></tr>
+            <tr><td>Statistics</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd></td><td>Zonal and field statistics for the active layer</td></tr>
+            <tr><td>Comparison</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td><td>Two datasets side by side, with differences</td></tr>
+            <tr><td>Animation</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></td><td>Time-slider playback, exportable to GIF or MP4</td></tr>
+            <tr><td>Session</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></td><td>The run log, replayable and exportable</td></tr>
+            <tr><td>Console</td><td><kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Live CDO output and errors</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose panels-note">
+        A <strong>region mask</strong> dialog masks a NetCDF file to a shapefile polygon — by bounding box (fast), by a
+        true polygon mask, or box first and polygon second, which is much cheaper on a global file. An
+        <strong>expression editor</strong> helps write the <code>expr</code> family of operators.
+      </p>
+    </div>
+  </section>
+
+  <section class="section section--surface feature-block" id="map">
+    <div class="container">
+      <div class="split split--media-wide">
+        <div class="prose">
+          <h2>Map canvas</h2>
+          <p>A Cartopy-based map on Qt, with pan, zoom and drag-and-drop:</p>
+          <ul>
+            <li><strong>Layer stacking</strong> — the Layer Manager list is the drawing order; drag or use ▲/▼ to restack any layer type</li>
+            <li><strong>Symbology per layer</strong> — colormap, reverse, zero-centring, value range, interpolation and opacity for rasters; colours, line width, style and marker size for vectors</li>
+            <li><strong>Map furniture</strong> — graticule (<kbd>Ctrl</kbd>+<kbd>G</kbd>), colorbar (<kbd>Ctrl</kbd>+<kbd>B</kbd>), a geodesic scale bar and a floating navigation cluster</li>
+            <li><strong>NetCDF-aware</strong> — automatic variable and coordinate detection, time-slider playback, and CF calendars including <code>360_day</code> and <code>noleap</code></li>
+            <li><strong>Scientific colormaps</strong> — matplotlib’s own, plus cmocean and cmcrameri when installed</li>
+          </ul>
+        </div>
+        <Screenshot shot={SHOTS.layerStack} caption sizes="(min-width: 1200px) 680px, 100vw" />
+      </div>
+      <div class="prose map-more">
+        <h3>Eight projections</h3>
+        <p>
+          PlateCarree, Mercator, Robinson, Mollweide, Lambert Conformal, Albers Equal Area and the two polar
+          stereographics. Parameters such as the central meridian are derived from what is on screen, and every layer is
+          redrawn from its source data on a switch, so switching never compounds resampling.
+        </p>
+      </div>
+      <figure class="wide-shot">
+        <Screenshot shot={SHOTS.projections} light sizes="(min-width: 1200px) 1150px, 100vw" />
+        <figcaption>{SHOTS.projections.caption}</figcaption>
+      </figure>
+      <div class="prose map-more">
+        <h3>Basemaps, online and offline</h3>
+        <p>
+          Thirteen keyless online sources — Carto, Esri, OpenTopoMap, Sentinel-2 cloudless and NASA composites — with
+          no account or API key. Two work with no internet at all: a Natural Earth backdrop drawn from Cartopy’s own data,
+          and local <code>.mbtiles</code> archives.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section feature-block" id="formats">
+    <div class="container">
+      <div class="prose">
+        <h2>File formats</h2>
+        <p>
+          The map reads {FACTS.formats} formats. Projected data is reprojected for display, and files with mixed
+          geometry or several layers are drawn whole. CDO itself reads NetCDF, GRIB and the MPI-MET SERVICE, EXTRA and
+          IEG formats, so the operator forms offer those.
+        </p>
+      </div>
+      <div class="table-wrap formats" tabindex="0" role="region" aria-label="Supported file formats">
+        <table>
+          <thead><tr><th scope="col">Format</th><th scope="col">Extensions</th><th scope="col">Notes</th></tr></thead>
+          <tbody>{formats.map(([f, e, n]) => <tr><td>{f}</td><td><code>{e}</code></td><td>{n}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <p class="small muted formats-note">
+        Idrisi vector needs the optional <code>pyogrio</code> package, so it works when running from source
+        with it installed. <a href={readme('file-formats')} rel="noopener">Format details in the README</a>.
+      </p>
+    </div>
+  </section>
+
+  <section class="section section--surface section--tight feature-block" id="privacy">
+    <div class="container split">
+      <div class="prose">
+        <h2>Privacy by design</h2>
+        <p>
+          NCExplorer has no telemetry, no accounts and no API keys. Every basemap and map dataset it uses is open and
+          keyless; the offline basemaps need no network at all.
+        </p>
+      </div>
+      <div class="end-cta">
+        <a class="btn btn--primary" href={url('/download/')}><Icon name="download" />Download NCExplorer</a>
+        <a class="btn btn--secondary" href={url('/docs/')}>Read the documentation</a>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .toc { margin-top: var(--space-6); }
+  .toc ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .toc a {
+    display: inline-block; padding: 0.4rem 0.8rem; border: 1px solid var(--color-border); border-radius: 999px;
+    font-size: var(--text-sm); text-decoration: none; color: var(--color-text);
+  }
+  .toc a:hover { border-color: var(--color-primary); background: var(--color-surface); }
+  .feature-block h2 { font-size: var(--text-4xl); }
+  .prose h2:first-child { margin-top: 0; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 1rem + 4vw, 4.5rem); align-items: start; }
+  .split--media-wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; }
+  @media (max-width: 899px) { .split, .split--media-wide { grid-template-columns: 1fr; } }
+  .grid-note { margin-top: var(--space-2); }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-5); margin-top: var(--space-6); }
+  .cards div { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-5); }
+  .cards dt { font-weight: 700; font-size: var(--text-lg); }
+  .cards dd { margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: 0.9375rem; }
+  @media (max-width: 999px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 639px) { .cards { grid-template-columns: 1fr; } }
+  .panels, .formats { margin-top: var(--space-5); }
+  .panels-note, .formats-note { margin-top: var(--space-4); }
+  .panels td:first-child, .formats td:first-child { font-weight: 600; white-space: nowrap; }
+  .panels td:nth-child(2) { white-space: nowrap; }
+  .map-more { margin-top: var(--space-8); }
+  .wide-shot { margin-top: var(--space-5); }
+  .end-cta { display: flex; flex-wrap: wrap; gap: var(--space-3); align-self: center; justify-content: flex-end; }
+  @media (max-width: 899px) { .end-cta { justify-content: flex-start; } }
+</style>

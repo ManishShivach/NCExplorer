@@ -1,0 +1,174 @@
+---
+import Base from '../layouts/Base.astro';
+import CodeBlock from '../components/CodeBlock.astro';
+import FromSource from '../components/FromSource.astro';
+import { SITE, FACTS, readme } from '../data/site';
+import { url } from '../lib/url';
+
+const toc = [
+  ['requirements', 'Requirements'],
+  ['install', 'Installation'],
+  ['getting-started', 'Getting started'],
+  ['workflows', 'Common workflows'],
+  ['formats', 'Supported formats'],
+  ['shortcuts', 'Keyboard shortcuts'],
+  ['troubleshooting', 'Troubleshooting'],
+  ['faq', 'FAQ'],
+];
+const shortcuts = [
+  ['Ctrl+O / Ctrl+S / Ctrl+Q', 'Open file, save output, quit'],
+  ['Ctrl+Shift+N / O / S, Ctrl+Alt+S', 'New, open, save, save-as project'],
+  ['Ctrl+K', 'Find an operator (command palette)'],
+  ['Ctrl+Shift+M', 'Model builder'],
+  ['Ctrl+Shift+B', 'Batch process a folder'],
+  ['Ctrl+B / Ctrl+G / Ctrl+L', 'Colorbar, graticule, console'],
+  ['Ctrl+Shift+P / I / C / A / R', 'Plot, statistics, comparison, animation, session panels'],
+  ['Ctrl+= / Ctrl+- / Ctrl+0', 'Zoom in, zoom out, full extent'],
+  ['Ctrl+Shift+L', 'Zoom to active layer'],
+  ['?', 'Show all shortcuts (over the map)'],
+];
+---
+<Base title="Documentation" description="NCExplorer documentation: requirements, installation, getting started, supported formats, keyboard shortcuts and troubleshooting, with links to the FAQ.">
+  <header class="page-head container">
+    <p class="eyebrow">Documentation</p>
+    <h1>Documentation</h1>
+    <p class="lead">
+      The essentials to install and use NCExplorer. The complete technical reference — the operator catalog, guardrails,
+      build options and testing — lives in the <a href={SITE.readmeUrl} rel="noopener">README on GitHub</a>.
+    </p>
+  </header>
+
+  <div class="container docs">
+    <nav class="docs__toc" aria-label="On this page">
+      <p class="docs__toc-title">On this page</p>
+      <ul>{toc.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}</ul>
+    </nav>
+
+    <article class="docs__body prose">
+      <section id="requirements">
+        <h2>Requirements</h2>
+        <ul>
+          <li><strong>Operating system:</strong> macOS, Windows or Linux. Installers are published on <a href={url('/download/')}>the download page</a> as they become available; running from source works on all three today.</li>
+          <li><strong>CDO</strong> (Climate Data Operators). The macOS app bundles its own. From source, install it yourself; on Windows it runs inside WSL.</li>
+          <li><strong>From source:</strong> Python 3.13 (3.12 also works; 3.14 is not yet supported because Cartopy has no packages for it), plus the packages in <code>requirements.txt</code>: PyQt6, Cartopy, xarray, netCDF4, cftime, geopandas, rasterio, matplotlib, numpy, pandas, shapely, contextily and others.</li>
+          <li><strong>Optional:</strong> cmocean and cmcrameri add colormap families; imageio and imageio-ffmpeg enable GIF and MP4 animation export; pyogrio adds Idrisi vector support (KML and KMZ need nothing extra).</li>
+        </ul>
+      </section>
+
+      <section id="install">
+        <h2>Installation</h2>
+        <h3>Using an installer</h3>
+        <p>Go to <a href={url('/download/')}>Download</a>. Each published installer lists its size, version and SHA-256 checksum, with platform-specific install steps. No account is required.</p>
+        <h3>From source</h3>
+        <FromSource />
+      </section>
+
+      <section id="getting-started">
+        <h2>Getting started</h2>
+        <p>The main window has the map in the centre, the File Explorer and Layer Manager on the left, the operator toolbar along the top and the Output console at the bottom.</p>
+        <ol>
+          <li><strong>Load data.</strong> Find a file in the File Explorer, or drag a NetCDF, GeoTIFF or shapefile onto the map. Use <em>Add Layer</em> in the Layer Manager to add more.</li>
+          <li><strong>Look around.</strong> Choose a basemap and a projection from the toolbar. Use the navigation buttons on the right of the map, or <kbd>Ctrl</kbd>+<kbd>=</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd> and <kbd>Ctrl</kbd>+<kbd>0</kbd>.</li>
+          <li><strong>Pick an operator.</strong> Click a category icon in the toolbar, type in the operator search box, or press <kbd>Ctrl</kbd>+<kbd>K</kbd>. For example, search “time mean” to find <code>timmean</code>.</li>
+          <li><strong>Fill in the form.</strong> Choose input and output files and any parameters. Required parameters must be filled before the run can start.</li>
+          <li><strong>Run.</strong> Press <em>Execute NCExplorer Operation</em>. CDO’s output streams into the console, and you can cancel at any time.</li>
+          <li><strong>See the result.</strong> Use <em>Visualize Output</em> to put the result on the map, or <em>Save Output</em> to keep it.</li>
+        </ol>
+        <p>Every run is recorded in the session log (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>). Save your work as a project with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>.</p>
+      </section>
+
+      <section id="workflows">
+        <h2>Common workflows</h2>
+        <h3>Chain several operators</h3>
+        <p>Open the model builder (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), add an input, drag operators onto the canvas and connect them. Issues are listed as you draw, and the generated commands appear once the graph is complete. <a href={readme('model-builder')} rel="noopener">More on the model builder</a>.</p>
+        <h3>Process a whole folder</h3>
+        <p>Open the batch dialog (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>), choose a recorded session or a saved model and a folder, and set how outputs are named. <a href={readme('batch-processing')} rel="noopener">More on batch processing</a>.</p>
+        <h3>Share or publish your method</h3>
+        <p>From the Session panel, export the session as a shell script, a Makefile or a Jupyter notebook. Anyone with CDO can rerun it without NCExplorer. <a href={readme('reproducibility')} rel="noopener">More on reproducibility</a>.</p>
+        <h3>Cut data to a region</h3>
+        <p>Use the region mask dialog to mask a NetCDF file to a shapefile polygon: by bounding box (fast), by a true polygon mask, or the box first and the polygon second. <a href={readme('analysis-panels')} rel="noopener">More on analysis panels</a>.</p>
+      </section>
+
+      <section id="formats">
+        <h2>Supported formats</h2>
+        <p>
+          The map reads {FACTS.formats} formats, including NetCDF, HDF5, GeoTIFF, shapefile, GeoJSON, GeoPackage, GML,
+          GPX and KML. CDO operators read NetCDF, GRIB, and the SERVICE, EXTRA and IEG formats.
+          See the <a href={url('/features/#formats')}>full format table</a> or the <a href={readme('file-formats')} rel="noopener">README</a>.
+        </p>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Keyboard shortcuts</h2>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Keyboard shortcuts">
+          <table>
+            <thead><tr><th scope="col">Keys</th><th scope="col">Action</th></tr></thead>
+            <tbody>{shortcuts.map(([k, a]) => <tr><td><code>{k}</code></td><td>{a}</td></tr>)}</tbody>
+          </table>
+        </div>
+        <p class="small muted">On macOS, Qt maps <kbd>Ctrl</kbd> in these shortcuts to the <kbd>⌘ Command</kbd> key.</p>
+      </section>
+
+      <section id="troubleshooting">
+        <h2>Troubleshooting</h2>
+        <h3>macOS says “NCExplorer is damaged and can’t be opened”</h3>
+        <p>The app is signed ad hoc and not notarized, and macOS shows this message for downloaded copies. The app is not damaged. After copying it to Applications, run:</p>
+        <CodeBlock code="xattr -dr com.apple.quarantine /Applications/NCExplorer.app" label="Clear the quarantine flag" />
+        <p class="small muted">Only for a copy downloaded from the official release whose checksum matches. <a href={url('/faq/#macos-damaged')}>How this differs from an import error or a corrupted download</a>.</p>
+
+        <h3>macOS: “Failed to import modules … Symbol not found”</h3>
+        <p>
+          If the app stops after the splash screen with <code>_proj_context_create</code> or <code>_internal_geod_init</code> in the
+          message, its bundled pyproj and Rasterio libraries are loading each other’s copy of PROJ. This is a packaging problem,
+          not a problem with your data. See <a href={url('/faq/#macos')}>macOS installation &amp; troubleshooting</a> in the FAQ
+          for what it means and the options to fix it.
+        </p>
+
+        <h3><code>pip install -r requirements.txt</code> fails while building Cartopy</h3>
+        <p>You are probably on Python 3.14, for which Cartopy publishes no ready-made packages. Create the virtual environment with Python 3.13 instead.</p>
+
+        <h3>Some operators are greyed out</h3>
+        <p>They need a feature your CDO was not built with — for example, the six plotting operators need MAGICS, and <code>cmor</code> needs CMOR. Hover over the operator to see the reason. Run <code>cdo --config all</code> to see what your CDO supports.</p>
+
+        <h3>KML, KMZ or Idrisi vector files will not open</h3>
+        <p>Idrisi vector needs the <code>pyogrio</code> package: <code>pip install pyogrio</code> when running from source. KML and KMZ do not &mdash; NCExplorer parses them itself.</p>
+
+        <h3>Animation export is unavailable, or MP4 is missing</h3>
+        <p>GIF export needs <code>imageio</code>; MP4 also needs <code>imageio-ffmpeg</code>. From source, install both. The first macOS build (1.0.0) was packaged without them, so animation export is not available in that build.</p>
+
+        <h3>Something else</h3>
+        <p>Run <code>python check_requirement.py</code> to check dependencies, then <a href={SITE.issuesUrl} rel="noopener">open an issue on GitHub</a> with what you did, what you expected, and the console output.</p>
+      </section>
+
+      <section id="faq">
+        <h2>FAQ</h2>
+        <p>
+          The <a href={url('/faq/')}>Frequently Asked Questions</a> page answers common questions about NCExplorer, including
+          <a href={url('/faq/#macos')}>macOS installation &amp; troubleshooting</a> (start-up errors, the “damaged” message,
+          and how to report a problem) and <a href={url('/faq/#general')}>general questions</a> such as cost, privacy and citing
+          results.
+        </p>
+      </section>
+    </article>
+  </div>
+</Base>
+
+<style>
+  .docs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(2rem, 1rem + 4vw, 5rem); padding-bottom: var(--space-9); }
+  .docs__toc { position: sticky; top: calc(var(--header-h) + 1.5rem); align-self: start; font-size: var(--text-sm); }
+  .docs__toc-title { font-weight: 600; margin-bottom: var(--space-2); }
+  .docs__toc ul { list-style: none; padding: 0; border-left: 1px solid var(--color-border); }
+  .docs__toc a { display: block; padding: 0.35rem 0 0.35rem 1rem; color: var(--color-text-muted); text-decoration: none; margin-left: -1px; border-left: 2px solid transparent; }
+  .docs__toc a:hover { color: var(--color-primary); border-left-color: var(--color-accent); }
+  .docs__body { max-width: 72ch; }
+  .docs__body section + section { margin-top: var(--space-8); }
+  .docs__body section > h2:first-child { margin-top: 0; font-size: var(--text-3xl); }
+  .docs__body :global(.source-steps) { margin-top: var(--space-4); }
+  .docs__body ol li + li { margin-top: var(--space-2); }
+  @media (max-width: 899px) {
+    .docs { grid-template-columns: minmax(0, 1fr); }
+    .docs__toc { position: static; }
+    .docs__toc ul { display: flex; flex-wrap: wrap; border-left: 0; gap: var(--space-1) var(--space-3); }
+    .docs__toc a { padding: 0.35rem 0; border-left: 0; }
+  }
+</style>

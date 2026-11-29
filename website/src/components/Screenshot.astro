@@ -1,0 +1,53 @@
+---
+import { Picture, getImage } from 'astro:assets';
+import type { Shot } from '../data/screenshots';
+
+interface Props {
+  shot: Shot;
+  /** Hero / above-the-fold images load eagerly. */
+  priority?: boolean;
+  sizes?: string;
+  caption?: boolean;
+  /** Open the full-size image in the lightbox when clicked. */
+  zoom?: boolean;
+  light?: boolean;
+}
+const { shot, priority = false, sizes = '(min-width: 1200px) 700px, 100vw', caption = false, zoom = true, light = false } = Astro.props;
+const widths = [480, 800, 1200, 1600, 2400].filter((w) => w <= shot.src.width);
+const full = await getImage({ src: shot.src, width: Math.min(2400, shot.src.width), format: 'webp' });
+---
+<figure class="screenshot">
+  {zoom ? (
+    <a
+      class={`shot ${light ? 'shot--light' : ''}`}
+      href={full.src}
+      data-lightbox={shot.id}
+      data-caption={shot.caption}
+      data-alt={shot.alt}
+      data-title={shot.title}
+      aria-label={`${shot.title}: open larger image`}
+    >
+      <Picture
+        src={shot.src}
+        alt={shot.alt}
+        widths={widths}
+        sizes={sizes}
+        formats={['avif', 'webp']}
+        fallbackFormat="png"
+        loading={priority ? 'eager' : 'lazy'}
+        fetchpriority={priority ? 'high' : 'auto'}
+        decoding={priority ? 'sync' : 'async'}
+      />
+    </a>
+  ) : (
+    <div class={`shot ${light ? 'shot--light' : ''}`}>
+      <Picture src={shot.src} alt={shot.alt} widths={widths} sizes={sizes} formats={['avif', 'webp']} fallbackFormat="png" loading={priority ? 'eager' : 'lazy'} />
+    </div>
+  )}
+  {caption && <figcaption>{shot.caption}</figcaption>}
+</figure>
+
+<style>
+  .screenshot a.shot { display: block; cursor: zoom-in; }
+  .screenshot a.shot:hover { border-color: var(--color-border-strong); }
+</style>

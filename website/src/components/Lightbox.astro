@@ -1,0 +1,101 @@
+---
+import Icon from './Icon.astro';
+// One accessible image viewer per page. It enhances every link marked
+// [data-lightbox]; without JavaScript those links simply open the image.
+---
+<dialog class="lightbox" aria-labelledby="lightbox-title" data-lightbox-dialog>
+  <div class="lightbox__bar">
+    <h2 id="lightbox-title" class="lightbox__title"></h2>
+    <span class="lightbox__count" aria-live="polite"></span>
+    <button type="button" class="lightbox__btn" data-lb-close><Icon name="close" /><span class="visually-hidden">Close image viewer</span></button>
+  </div>
+  <div class="lightbox__stage">
+    <button type="button" class="lightbox__nav lightbox__nav--prev" data-lb-prev><Icon name="arrow-left" /><span class="visually-hidden">Previous image</span></button>
+    <img class="lightbox__img" alt="" />
+    <button type="button" class="lightbox__nav lightbox__nav--next" data-lb-next><Icon name="arrow-right" /><span class="visually-hidden">Next image</span></button>
+  </div>
+  <p class="lightbox__caption"></p>
+</dialog>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('[data-lightbox-dialog]');
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[data-lightbox]'));
+  if (dialog && typeof dialog.showModal === 'function' && links.length) {
+    const img = dialog.querySelector<HTMLImageElement>('.lightbox__img')!;
+    const title = dialog.querySelector<HTMLElement>('.lightbox__title')!;
+    const caption = dialog.querySelector<HTMLElement>('.lightbox__caption')!;
+    const count = dialog.querySelector<HTMLElement>('.lightbox__count')!;
+    const prev = dialog.querySelector<HTMLButtonElement>('[data-lb-prev]')!;
+    const next = dialog.querySelector<HTMLButtonElement>('[data-lb-next]')!;
+    // De-duplicate: the same image can appear twice on a page.
+    const items = links.filter((l, i) => links.findIndex((o) => o.dataset.lightbox === l.dataset.lightbox) === i);
+    let index = 0;
+    let opener: HTMLElement | null = null;
+
+    const show = (i: number) => {
+      index = (i + items.length) % items.length;
+      const a = items[index];
+      img.src = a.href;
+      img.alt = a.dataset.alt ?? '';
+      title.textContent = a.dataset.title ?? '';
+      caption.textContent = a.dataset.caption ?? '';
+      count.textContent = items.length > 1 ? `${index + 1} of ${items.length}` : '';
+      prev.hidden = next.hidden = items.length < 2;
+    };
+
+    links.forEach((a) => {
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // allow "open in new tab"
+        e.preventDefault();
+        opener = a;
+        show(items.findIndex((o) => o.dataset.lightbox === a.dataset.lightbox));
+        dialog.showModal();
+        dialog.querySelector<HTMLButtonElement>('[data-lb-close]')!.focus();
+      });
+    });
+    prev.addEventListener('click', () => show(index - 1));
+    next.addEventListener('click', () => show(index + 1));
+    dialog.querySelector('[data-lb-close]')!.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' && items.length > 1) { e.preventDefault(); show(index - 1); }
+      if (e.key === 'ArrowRight' && items.length > 1) { e.preventDefault(); show(index + 1); }
+    });
+    // Click on the backdrop closes the viewer.
+    dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => { img.removeAttribute('src'); opener?.focus(); });
+  }
+</script>
+
+<style>
+  .lightbox {
+    width: min(96vw, 1600px);
+    max-width: none;
+    max-height: 96vh;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: #0d1622;
+    color: #fff;
+    overflow: hidden;
+  }
+  .lightbox[open] { display: flex; flex-direction: column; }
+  .lightbox::backdrop { background: rgba(5, 12, 22, 0.82); }
+  .lightbox__bar { display: flex; align-items: center; gap: var(--space-4); padding: 0.5rem 0.5rem 0.5rem 1.25rem; }
+  .lightbox__title { font-size: 1rem; font-weight: 600; letter-spacing: 0; }
+  .lightbox__count { margin-left: auto; font-size: var(--text-sm); color: var(--color-on-primary-muted); }
+  .lightbox__btn, .lightbox__nav {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08); color: #fff; border: 1px solid rgba(255, 255, 255, 0.2);
+    cursor: pointer;
+  }
+  .lightbox__btn:hover, .lightbox__nav:hover { background: rgba(255, 255, 255, 0.18); }
+  .lightbox :focus-visible { outline-color: var(--color-focus-on-dark); }
+  .lightbox__stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 var(--space-2); }
+  .lightbox__img { max-width: 100%; max-height: calc(96vh - 150px); width: auto; height: auto; object-fit: contain; border-radius: 4px; }
+  .lightbox__nav { position: absolute; top: 50%; transform: translateY(-50%); }
+  .lightbox__nav--prev { left: 0.75rem; }
+  .lightbox__nav--next { right: 0.75rem; }
+  .lightbox__nav[hidden] { display: none; }
+  .lightbox__caption { padding: 0.75rem 1.25rem 1rem; font-size: var(--text-sm); color: var(--color-on-primary-muted); max-width: 90ch; }
+</style>
