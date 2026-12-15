@@ -11,7 +11,8 @@ import icon from '../assets/brand/icon.png';
 import { SHOTS, GALLERY } from '../data/screenshots';
 import { SITE, FACTS } from '../data/site';
 import { url } from '../lib/url';
-import { assetsFor, formatBytes } from '../lib/releases';
+import { formatBytes } from '../lib/releases';
+import { offerFor, sharedElsewhereSentence } from '../lib/downloads';
 import { PLATFORMS } from '../data/platforms';
 import { getImage } from 'astro:assets';
 
@@ -37,7 +38,7 @@ const thumbs = await Promise.all(
         </div>
         <p class="hero__os small muted">
           {PLATFORMS.map((p) => {
-            const a = assetsFor(p.id);
+            const a = offerFor(p.id)?.assets ?? [];
             return (
               <span data-os-only={p.id} hidden>
                 {a.length
@@ -221,7 +222,7 @@ const thumbs = await Promise.all(
     <div class="container two-col">
       <div>
         <h2 id="platforms-title">Platforms</h2>
-        <p class="muted">Installers are published on GitHub Releases. Where none exists yet, the download page explains how to run NCExplorer from source.</p>
+        <p class="muted">Installers are published on GitHub Releases.{sharedElsewhereSentence && ` ${sharedElsewhereSentence}`} Where none exists yet, the download page explains how to run NCExplorer from source.</p>
         <PlatformStatus />
       </div>
       <div>

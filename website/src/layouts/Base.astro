@@ -8,6 +8,8 @@ import Lightbox from '../components/Lightbox.astro';
 import { url } from '../lib/url';
 import { SITE } from '../data/site';
 import { latestRelease, isPreviewData } from '../lib/releases';
+import { offerFor } from '../lib/downloads';
+import { PLATFORMS } from '../data/platforms';
 
 interface Props {
   title: string;
@@ -25,9 +27,7 @@ const ogImage = new URL(url('/og/ncexplorer-og.png'), Astro.site).href;
 // security.csp in astro.config.mjs) with hashes for every script and style.
 
 
-const osList = latestRelease
-  ? [...new Set(latestRelease.assets.map((a) => ({ macos: 'macOS', windows: 'Windows', linux: 'Linux', other: '' })[a.platform]).filter(Boolean))]
-  : [];
+const osList = PLATFORMS.filter((p) => offerFor(p.id)).map((p) => p.name);
 const softwareLd = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',

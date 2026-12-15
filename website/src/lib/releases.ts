@@ -15,7 +15,8 @@ export interface Asset {
   url: string;
   updatedAt?: string;
   sha256: string | null;
-  sha256Source: 'github-digest' | 'sidecar' | 'sums-file' | null;
+  /** 'project': set by hand for a file shared outside GitHub Releases (src/data/external-downloads.ts). */
+  sha256Source: 'github-digest' | 'sidecar' | 'sums-file' | 'project' | null;
 }
 
 export interface Release {

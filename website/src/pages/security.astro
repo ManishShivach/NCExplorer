@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import CodeBlock from '../components/CodeBlock.astro';
 import { SITE } from '../data/site';
 import { url } from '../lib/url';
+import { sharedElsewhereSentence } from '../lib/downloads';
 ---
 <Base title="Security" description="How to report a security problem in NCExplorer, which versions are supported, how to verify a download, and how this website is secured.">
   <header class="page-head container">
@@ -35,7 +36,9 @@ import { url } from '../lib/url';
 
       <h2 id="verify">Verifying downloads</h2>
       <p>
-        NCExplorer is distributed only through the project’s <a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>.
+        {sharedElsewhereSentence
+          ? <>NCExplorer is distributed through the project’s <a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>. {sharedElsewhereSentence}</>
+          : <>NCExplorer is distributed only through the project’s <a href={SITE.releasesUrl} rel="noopener">GitHub Releases</a>.</>}
         The <a href={url('/download/')}>download page</a> links to those files directly and shows each file’s SHA-256
         checksum when one is published. To check a file:
       </p>
@@ -57,7 +60,7 @@ Get-FileHash <file> -Algorithm SHA256   # Windows PowerShell" label="Compute a S
         <li>Served only over HTTPS by GitHub Pages.</li>
         <li>Static pages: no server code, database, forms or user accounts.</li>
         <li>No third-party scripts. A Content Security Policy restricts the page to its own scripts, styles, fonts and images.</li>
-        <li>Download links and checksums are generated from the GitHub Releases API at build time and checked against the project’s own release URLs before the site is published. Release notes are shown as plain text, never as raw HTML.</li>
+        <li>Download links and checksums are generated from the GitHub Releases API at build time and checked against the project’s own release URLs before the site is published. Release notes are shown as plain text, never as raw HTML.{sharedElsewhereSentence && ' Links and checksums for files shared outside GitHub Releases are set by hand in the site’s source.'}</li>
       </ul>
       <h3>Known limitations of GitHub Pages</h3>
       <p>

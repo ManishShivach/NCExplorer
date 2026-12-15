@@ -1,5 +1,6 @@
 // Per-platform wording. Availability itself is never written here: it comes
-// only from src/data/releases.json (GitHub Releases).
+// from src/data/releases.json (GitHub Releases) or, for an installer shared
+// elsewhere, src/data/external-downloads.ts (see src/lib/downloads.ts).
 // Status notes reflect docs/packaging_platform_support.md in the repository.
 import type { Platform } from '../lib/releases';
 

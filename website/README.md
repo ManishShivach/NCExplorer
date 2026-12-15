@@ -42,7 +42,8 @@ npm run preview:pages  # build and serve exactly as GitHub Pages will:
 
 ## How downloads work
 
-GitHub Releases is the only source of download information. Nothing on the site is typed by hand.
+GitHub Releases is the main source of download information. The one exception is an installer shared
+somewhere else, such as Google Drive, which is set by hand (see below).
 
 1. `scripts/fetch-releases.mjs` reads `https://api.github.com/repos/ManishShivach/NCExplorer/releases`
    and writes `src/data/releases.json` (version, date, notes, files, sizes, URLs, SHA-256).
@@ -52,7 +53,21 @@ GitHub Releases is the only source of download information. Nothing on the site 
 3. If GitHub is unreachable or rate-limited, the last validated `releases.json` is kept and the build
    continues (set `RELEASES_STRICT=1` to fail instead).
 
-With no releases published, every platform shows **Not yet available** with run-from-source steps.
+A platform with no installer, on GitHub or shared elsewhere, shows **Not yet available** with run-from-source steps.
+
+### Installers shared outside GitHub Releases
+
+`src/data/external-downloads.ts` lists installers shared elsewhere, by hand. Right now that is the macOS
+`.dmg` on Google Drive. Each entry holds the share link, file name, size, architecture, SHA-256, the date it
+was shared, and who it works for. The comment at the top of the file says how each fact was read from the
+file itself.
+
+- An entry is used **only while the latest GitHub release has no installer for that platform.** Publish a
+  macOS installer on GitHub Releases and the site offers that instead, with no code change
+  (`src/lib/downloads.ts`).
+- While an entry is in use, the download, home, security and privacy pages say where the file is hosted.
+- Replacing the file on Drive changes its size and checksum: update the entry, or remove it if the link is
+  no longer shared.
 
 ### Publishing installers so the site picks them up
 

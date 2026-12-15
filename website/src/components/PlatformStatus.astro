@@ -1,20 +1,23 @@
 ---
 // Compact, honest platform list for the homepage. Availability comes only
-// from the GitHub Releases metadata.
+// from the GitHub Releases metadata, or for an installer shared elsewhere,
+// from src/data/external-downloads.ts.
 import { PLATFORMS } from '../data/platforms';
-import { assetsFor, latestRelease, formatBytes } from '../lib/releases';
+import { formatBytes } from '../lib/releases';
+import { offerFor } from '../lib/downloads';
 import { url } from '../lib/url';
 ---
 <ul class="platforms">
   {PLATFORMS.map((p) => {
-    const assets = assetsFor(p.id);
+    const o = offerFor(p.id);
+    const assets = o?.assets ?? [];
     return (
       <li data-os-row={p.id}>
         <div class="platforms__name">
           <span class="platforms__title">{p.name} <span class="platforms__badge" data-os-badge hidden>Your system</span></span>
           <span class="platforms__detail">
-            {assets.length
-              ? `${assets.map((a) => a.format ?? a.name).join(', ')} · version ${latestRelease!.version} · ${formatBytes(assets[0].size)}`
+            {o && assets.length
+              ? `${assets.map((a) => a.format ?? a.name).join(', ')} · version ${o.release.version} · ${formatBytes(assets[0].size)}${o.external ? ` · ${o.external.host.name}` : ''}`
               : 'Run from source for now'}
           </span>
         </div>

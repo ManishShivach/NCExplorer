@@ -4,13 +4,21 @@ import type { Asset, Release } from '../lib/releases';
 import { formatBytes, formatDate, archLabel, isPreviewData } from '../lib/releases';
 import { FORMAT_LABEL } from '../data/platforms';
 
-interface Props { asset: Asset; release: Release }
-const { asset, release } = Astro.props;
+interface Props {
+  asset: Asset;
+  release: Pick<Release, 'version' | 'prerelease' | 'publishedAt'>;
+  /** Set when the file is shared outside GitHub Releases, e.g. "Google Drive". */
+  host?: string | null;
+  /** Who the file works for, one sentence each. */
+  notes?: string[];
+}
+const { asset, release, host = null, notes = [] } = Astro.props;
 const id = `sha-${asset.name.replace(/[^a-z0-9]/gi, '-')}`;
 const shaSource: Record<string, string> = {
   'github-digest': 'recorded by GitHub for the uploaded file',
   sidecar: `from ${asset.name}.sha256 in the release`,
   'sums-file': 'from the release’s checksum file',
+  project: 'published by the project for this file',
 };
 ---
 <article class="asset">
@@ -21,8 +29,14 @@ const shaSource: Record<string, string> = {
       <div><dt>Format</dt><dd>{asset.format ? FORMAT_LABEL[asset.format] ?? asset.format : 'Unknown'}</dd></div>
       <div><dt>Size</dt><dd>{formatBytes(asset.size)}</dd></div>
       <div><dt>Version</dt><dd>{release.version}{release.prerelease ? ' (pre-release)' : ''}</dd></div>
-      <div><dt>Released</dt><dd><time datetime={release.publishedAt}>{formatDate(release.publishedAt)}</time></dd></div>
+      <div><dt>{host ? 'Shared' : 'Released'}</dt><dd><time datetime={release.publishedAt}>{formatDate(release.publishedAt)}</time></dd></div>
+      {host && <div><dt>Hosted on</dt><dd>{host}</dd></div>}
     </dl>
+    {notes.length > 0 && (
+      <ul class="asset__notes">
+        {notes.map((n) => <li>{n}</li>)}
+      </ul>
+    )}
     <div class="asset__sha">
       <span class="asset__sha-label">SHA-256</span>
       {asset.sha256 ? (
@@ -36,14 +50,19 @@ const shaSource: Record<string, string> = {
       )}
     </div>
   </div>
-  <a class="btn btn--primary asset__btn" href={asset.url} aria-label={`Download ${asset.name}, ${formatBytes(asset.size)}`} rel={isPreviewData ? 'nofollow' : undefined}>
-    <Icon name="download" />Download
+  <a
+    class="btn btn--primary asset__btn"
+    href={asset.url}
+    aria-label={`Download ${asset.name}, ${formatBytes(asset.size)}${host ? `, from ${host}` : ''}`}
+    rel={isPreviewData ? 'nofollow' : host ? 'noopener' : undefined}
+  >
+    <Icon name="download" />{host ? `Download from ${host}` : 'Download'}
   </a>
 </article>
 
 <style>
   .asset {
-    display: grid; grid-template-columns: 1fr auto; gap: var(--space-5); align-items: start;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-5); align-items: start;
     padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg);
   }
   .asset + .asset { margin-top: var(--space-3); }
@@ -51,12 +70,13 @@ const shaSource: Record<string, string> = {
   .asset__meta { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin-top: var(--space-3); font-size: var(--text-sm); }
   .asset__meta dt { color: var(--color-text-muted); }
   .asset__meta dd { margin: 0; font-weight: 600; }
+  .asset__notes { display: grid; gap: var(--space-1); margin-top: var(--space-3); padding-left: 1.25rem; font-size: var(--text-sm); max-width: 70ch; }
   .asset__sha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); font-size: var(--text-sm); }
   .asset__sha-label { font-weight: 600; }
   .asset__sha code { font-size: 0.8125rem; overflow-wrap: anywhere; word-break: break-all; }
   .asset__sha [hidden] { display: none; }
   @media (max-width: 639px) {
-    .asset { grid-template-columns: 1fr; }
+    .asset { grid-template-columns: minmax(0, 1fr); }
     .asset__btn { justify-self: start; }
   }
 </style>
