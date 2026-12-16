@@ -52,6 +52,7 @@ from PyQt6.QtWidgets import (
 from ..core.expr_reference import (
     EXPR_FUNCTIONS, EXPR_NOTES, EXPR_OPERATORS, appends, reads_from_file,
 )
+from ..core.nc_integration import bundle_environment, run_environment
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +130,7 @@ def check_expression(expression: str, input_path: str, binary: str = "cdo",
     try:
         completed = subprocess.run(argv, capture_output=True, text=True,
                                    stdin=subprocess.DEVNULL,
+                                   env=run_environment(bundle_environment(binary)),
                                    timeout=CHECK_TIMEOUT)
     except subprocess.TimeoutExpired:
         return False, f"The check did not finish within {CHECK_TIMEOUT} seconds."

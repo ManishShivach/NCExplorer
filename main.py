@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Manish Shivach
 # SPDX-License-Identifier: MIT
 import logging
+import os
 import sys
 import traceback
 
@@ -23,6 +24,27 @@ def _set_windows_app_id(author: str, name: str, version: str) -> None:
         )
     except Exception:                                      # noqa: BLE001
         logger.debug("Could not set the Windows AppUserModelID", exc_info=True)
+
+
+def _restore_library_path() -> None:
+    """Give child processes the user's library path back. Frozen Linux only.
+
+    PyInstaller's launcher points ``LD_LIBRARY_PATH`` at the app's own folder
+    and every child inherits it, so a CDO started from here would load the
+    app's HDF5, NetCDF and libstdc++ in place of the ones it was linked
+    against. The launcher keeps the original value in ``LD_LIBRARY_PATH_ORIG``
+    and sets that only when there was one.
+
+    Safe to change here: the loader read the variable when this process
+    started and does not look again, so the app's own imports are unaffected.
+    """
+    if not (sys.platform.startswith("linux") and getattr(sys, "frozen", False)):
+        return
+    original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original is None:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    else:
+        os.environ["LD_LIBRARY_PATH"] = original
 
 
 #: What ``--self-check`` imports, in the order the application imports it.
@@ -90,7 +112,71 @@ def _self_check() -> int:
     return 0
 
 
+def _check_cdo() -> int:
+    """Run the CDO this app would use and say what worked.
+
+    ``--self-check`` covers the Python side; this is the same question for the
+    other half of the app. It goes through ``NCExplorerIntegration`` rather
+    than starting ``cdo`` itself, because what breaks on somebody else's
+    machine is the *environment* the app hands it: a data path that still
+    points at the build machine passes every test made there.
+
+    One run per kind of data the bundle carries — NetCDF for the libraries
+    alone, a GRIB2 round trip for ecCodes, a plot for Magics, PROJ and the
+    fonts. A plot is judged by size, for the reason given at
+    ``_MIN_PLOT_BYTES`` in build.py: a broken one is still written.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from ncexplorer_toolkit.core.nc_integration import (
+        NCExplorerError, NCExplorerIntegration,
+    )
+
+    try:
+        engine = NCExplorerIntegration()
+    except NCExplorerError as exc:
+        print(f"CDO-CHECK FAILED  no usable CDO: {exc}")
+        return 1
+    print(f"CDO-CHECK using {engine.NCExplorer_binary}")
+
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        field, grib, back = work / "in.nc", work / "in.grb2", work / "back.nc"
+        for label, operator, output, minimum, arguments in (
+            ("NetCDF", "topo", field, 1,
+             dict(extra_parameters=["r36x18"], options=["-f", "nc"])),
+            ("GRIB2 write", "copy", grib, 1,
+             dict(input_files=str(field), options=["-f", "grb2"])),
+            ("GRIB2 read", "copy", back, 1,
+             dict(input_files=str(grib), options=["-f", "nc"])),
+            ("plot", "shaded", work / "plot", 5000,
+             dict(input_files=str(field), extra_parameters=["png"])),
+        ):
+            try:
+                result = engine.execute_operator(
+                    operator, output_files=str(output), **arguments)
+            except ValueError as exc:
+                # Refused before CDO was started — a build without Magics.
+                failures += 1
+                print(f"CDO-CHECK FAIL  {label}: {exc}")
+                continue
+            # Magics names its files <output>_<variable>.<device>.
+            size = max((p.stat().st_size for p in work.glob(output.name + "*")),
+                       default=0)
+            ok = result.success and size >= minimum
+            failures += not ok
+            print(f"CDO-CHECK {'OK  ' if ok else 'FAIL'}  {label}: {size} bytes")
+            if not ok:
+                print((result.stderr or "").strip())
+    return 1 if failures else 0
+
+
 def main():
+    # Before anything can start another process, --check-cdo included.
+    _restore_library_path()
+
     # Fast-path: --version / -V exits before Qt is touched.
     # Used by build.py's smoke-test to confirm the executable starts cleanly.
     if any(arg in ("--version", "-V") for arg in sys.argv[1:]):
@@ -103,6 +189,9 @@ def main():
     # are imports, and a windowed build has nowhere to show a dialog anyway.
     if "--self-check" in sys.argv[1:]:
         return _self_check()
+
+    if "--check-cdo" in sys.argv[1:]:
+        return _check_cdo()
 
     # Also before Qt, and for a stronger reason than --version's. This is
     # invoked by the Windows installer and by its RunOnce resume step, which
