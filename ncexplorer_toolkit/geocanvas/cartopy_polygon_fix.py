@@ -24,8 +24,12 @@ polygons *plus* the zero-width seam where the two outlines coincide, as a
 it returns a bare ``MultiLineString`` — the boundary and nothing else.
 
 The ``else`` above appends whichever of those it got, verbatim, and four lines
-later ``sgeom.MultiPolygon(polygon_bits)`` reaches ``shell = ob[0]`` on it and
-raises ``TypeError: 'GeometryCollection' object is not subscriptable``.
+later ``MultiPolygon(polygon_bits)`` refuses it. How it refuses is Shapely's
+choice and has changed: older versions reach ``shell = ob[0]`` and raise
+``TypeError: 'GeometryCollection' object is not subscriptable``, while 2.2.0
+checks first and raises ``ValueError: Input must be valid Polygon objects or
+sequences of (shell, holes) tuples, got a GeometryCollection``. It is one defect
+either way, and :func:`_is_the_defect` is the one place that says so.
 
 The defect is a gap rather than an oversight in principle: the ``make_valid``
 branch thirty lines above (0.25.0 lines ~1226-1239) already unpacks a
@@ -35,8 +39,8 @@ Ignore these". This branch was simply never given the same treatment.
 
 **Why we carry a shim rather than a version pin.** It is
 https://github.com/SciTools/cartopy/issues/2176, open since May 2023, and the
-same unguarded ``else`` is still on cartopy ``main`` as of this writing — there
-is no release to upgrade to. :func:`apply` therefore probes for the defect
+same unguarded ``else`` is still there in 0.26.0 — there is no release to
+upgrade to. :func:`apply` therefore probes for the defect
 before touching anything, so the day a fixed cartopy arrives this module
 becomes a no-op on its own rather than needing to be remembered and removed.
 
@@ -58,12 +62,32 @@ logger = logging.getLogger(__name__)
 #: and the retry would run the whole projection a second time for nothing.
 _applied = False
 
+#: The names ``cartopy.crs`` has bound Shapely to: ``sgeom`` up to 0.25, and
+#: plain ``shapely`` in 0.26.
+_SHAPELY_NAMES = ("sgeom", "shapely")
+
 #: True when :func:`apply` actually installed the wrapper. Read by the tests.
 _patched = False
 
 #: Cartopy's own method, kept so the tests can put it back and check that a
 #: patched draw and an unpatched one agree wherever the unpatched one works.
 _original = None
+
+
+def _is_the_defect(exc) -> bool:
+    """Whether ``exc`` is Shapely refusing a non-polygon, in either wording.
+
+    The probe and the repair both ask here, so a Shapely that rewords it again
+    cannot be recognised by one and missed by the other. Each wording is matched
+    together with the exception type that carries it, and nothing else counts:
+    ``MultiPolygon`` raises ``ValueError`` for other reasons too, such as a ring
+    with too few points, and those are real failures the caller has to see.
+    """
+    if isinstance(exc, TypeError):
+        return "not subscriptable" in str(exc)
+    if isinstance(exc, ValueError):
+        return "Input must be valid Polygon objects" in str(exc)
+    return False
 
 
 def _polygonal_parts(geometry) -> list:
@@ -108,13 +132,15 @@ def _keep_polygons(items):
 
 @contextlib.contextmanager
 def _polygonal_multipolygon():
-    """Make ``sgeom.MultiPolygon`` inside ``cartopy.crs`` skip non-polygons.
+    """Make ``MultiPolygon`` inside ``cartopy.crs`` skip non-polygons.
 
-    ``cartopy.crs`` binds Shapely once, at import, as the module global
-    ``sgeom``; ``_rings_to_multi_polygon`` looks that name up afresh on every
-    call. Swapping it for a proxy is therefore enough to reach the one
-    constructor call that matters, without editing site-packages and without
-    changing ``shapely`` for anything else in the process.
+    ``cartopy.crs`` binds Shapely once, at import, as a module global — see
+    :data:`_SHAPELY_NAMES` — and ``_rings_to_multi_polygon`` looks that name up
+    afresh on every call. Swapping it for a proxy is therefore enough to reach
+    the one constructor call that matters, without editing site-packages and
+    without changing ``shapely`` for anything else in the process. A cartopy
+    that uses neither name is left as it is, and the retry then raises the same
+    error the first call did.
 
     The swap is held only for the retry of a call that has *already* raised, so
     the normal draw path runs entirely unmodified — this is a repair, not an
@@ -132,7 +158,7 @@ def _polygonal_multipolygon():
         """Filters construction while leaving ``isinstance`` telling the truth.
 
         The stand-in cannot simply be a function: ``_rings_to_multi_polygon``
-        spends ``sgeom.MultiPolygon`` on ``isinstance`` checks as well as on
+        spends ``MultiPolygon`` on ``isinstance`` checks as well as on
         construction, and ``isinstance`` demands a type. Nor can it be a
         subclass — then ``isinstance(a_real_multipolygon, ...)`` goes False, and
         the ``make_valid`` branch just above the defect would take that as "not
@@ -154,20 +180,26 @@ def _polygonal_multipolygon():
 
     tolerant_multipolygon = _MultiPolygonMeta("MultiPolygon", (), {})
 
-    class _PolygonalGeometry:
-        """``shapely.geometry`` with that one name replaced."""
+    class _PolygonalShapely:
+        """The Shapely module cartopy bound, with that one name replaced."""
 
         MultiPolygon = tolerant_multipolygon
 
-        def __getattr__(self, name):
-            return getattr(sgeom, name)
+        def __init__(self, module):
+            self._module = module
 
-    original = cartopy.crs.sgeom
-    cartopy.crs.sgeom = _PolygonalGeometry()
+        def __getattr__(self, name):
+            return getattr(self._module, name)
+
+    namespace = vars(cartopy.crs)
+    originals = {name: namespace[name] for name in _SHAPELY_NAMES if name in namespace}
+    namespace.update(
+        {name: _PolygonalShapely(module) for name, module in originals.items()}
+    )
     try:
         yield
     finally:
-        cartopy.crs.sgeom = original
+        namespace.update(originals)
 
 
 def _degenerate_rings(projection):
@@ -209,12 +241,9 @@ def _defect_present(projection_class) -> bool:
         projection_class._rings_to_multi_polygon(
             projection, _degenerate_rings(projection), True
         )
-    except TypeError as exc:
-        if "not subscriptable" in str(exc):
-            return True
-        logger.warning("Unexpected TypeError probing cartopy: %s", exc)
-        return False
     except Exception as exc:
+        if _is_the_defect(exc):
+            return True
         # Some cartopy we do not recognise. Leaving it alone is the safe
         # answer: a wrong patch here silently corrupts every coastline.
         logger.warning("Could not probe cartopy's polygon handling: %s", exc)
@@ -253,8 +282,8 @@ def apply() -> bool:
     def _rings_to_multi_polygon(self, rings, is_ccw):
         try:
             return original(self, rings, is_ccw)
-        except TypeError as exc:
-            if "not subscriptable" not in str(exc):
+        except Exception as exc:
+            if not _is_the_defect(exc):
                 raise
             # Exactly the upstream defect, and only that: anything else raised
             # from inside cartopy still reaches the caller untouched.

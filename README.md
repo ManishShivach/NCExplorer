@@ -390,7 +390,7 @@ Cartopy on Qt, with the whole map surface built rather than borrowed:
   [SciTools/cartopy#2176](https://github.com/SciTools/cartopy/issues/2176) — open
   since May 2023 and still unfixed on `main` — makes an inverted interior ring
   that runs *along* the projection boundary intersect to a `GeometryCollection`,
-  which `MultiPolygon()` then subscripts and dies on.
+  which `MultiPolygon()` then refuses with an exception.
   [`cartopy_polygon_fix.py`](ncexplorer_toolkit/geocanvas/cartopy_polygon_fix.py)
   probes for the defect before patching, so a fixed Cartopy makes it a no-op
   without anyone having to remember to remove it.

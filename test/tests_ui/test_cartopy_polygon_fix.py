@@ -7,7 +7,7 @@ whose outline runs *along* the projection boundary — an ocean wrapping a pole
 is the everyday case — leaves cartopy intersecting the inverted interior with
 the boundary and getting back a ``GeometryCollection`` of real polygons plus
 the zero-width seam where the two coincide. It appends that collection whole
-and hands it to ``MultiPolygon(...)``, which subscripts it and raises. Nothing
+and hands it to ``MultiPolygon(...)``, which refuses it and raises. Nothing
 catches it: matplotlib's callback machinery prints the traceback and carries
 on, so the app survives but the frame never lands and the basemap drops out
 mid-gesture. Wheel-zoom and drag-pan both redraw, so it repeats for as long as
@@ -26,6 +26,7 @@ import cartopy.feature as cfeature
 import pytest
 import shapely
 import shapely.geometry as sgeom
+from shapely.geometry.base import BaseGeometry
 
 # Importing the registry is what installs the repair — see the call at the top
 # of projections.py. Nothing here applies it by hand, so this import failing to
@@ -47,6 +48,20 @@ EVERY_PROJECTION = (
 )
 
 WORLD = [-180.0, 180.0, -90.0, 90.0]
+
+#: The two ways Shapely has refused that collection, word for word. Only one of
+#: them can come out of whichever Shapely is installed, so the tests that need
+#: both make the constructor say each in turn.
+REFUSALS = {
+    "older-shapely": (
+        TypeError, "'GeometryCollection' object is not subscriptable",
+    ),
+    "shapely-2.2": (
+        ValueError,
+        "Input must be valid Polygon objects or sequences of (shell, holes) "
+        "tuples, got a GeometryCollection",
+    ),
+}
 
 
 def boundary_hugging_rings(projection):
@@ -71,6 +86,30 @@ def boundary_hugging_rings(projection):
     ]
 
 
+@pytest.fixture(params=REFUSALS.values(), ids=REFUSALS.keys())
+def refusal(request, monkeypatch):
+    """Make ``MultiPolygon`` refuse a non-polygon in one particular wording.
+
+    Patched on the class rather than in ``cartopy.crs``, so it holds whatever
+    name that module reaches Shapely by. Everything else the constructor does,
+    its other errors included, is still the installed Shapely's own.
+    """
+    error, message = request.param
+    construct = sgeom.MultiPolygon.__new__
+
+    def __new__(cls, polygons=None):
+        members = () if polygons is None else getattr(polygons, "geoms", polygons)
+        for member in members:
+            if isinstance(member, BaseGeometry) and not isinstance(
+                member, (sgeom.Polygon, sgeom.MultiPolygon)
+            ):
+                raise error(message)
+        return construct(cls, polygons)
+
+    monkeypatch.setattr(sgeom.MultiPolygon, "__new__", staticmethod(__new__))
+    return error, message
+
+
 # ----------------------------------------------------------------------
 # The repair itself
 # ----------------------------------------------------------------------
@@ -86,8 +125,7 @@ def test_the_repair_is_installed_by_importing_the_registry():
 def test_a_boundary_hugging_polygon_no_longer_raises(name):
     """The exception the user saw, in every projection that can show it.
 
-    Without the repair this is
-    ``TypeError: 'GeometryCollection' object is not subscriptable``.
+    Without the repair this is one of :data:`REFUSALS`, depending on Shapely.
     """
     crs, _used = projections.build(name, WORLD)
     result = crs._rings_to_multi_polygon(boundary_hugging_rings(crs), True)
@@ -117,6 +155,62 @@ def test_the_recovered_geometry_is_the_area_and_not_an_empty_stub(name):
     assert result.area == pytest.approx(expected, rel=1e-6)
 
 
+def test_the_probe_recognises_the_defect_in_either_wording(refusal, caplog):
+    """A wording the probe does not know leaves cartopy unpatched.
+
+    That is how the repair went missing under Shapely 2.2.0: the defect was
+    still there, but the probe took the new ``ValueError`` for a cartopy it had
+    never met, warned, and stood aside.
+    """
+    class Unpatched:
+        _rings_to_multi_polygon = cartopy_polygon_fix._original
+
+    error, message = refusal
+    crs = ccrs.PlateCarree()
+    with pytest.raises(error) as raised:
+        Unpatched._rings_to_multi_polygon(crs, boundary_hugging_rings(crs), True)
+    assert str(raised.value) == message, "the fixture is not producing this form"
+
+    assert cartopy_polygon_fix._defect_present(Unpatched) is True
+    assert not caplog.records
+
+
+def test_the_repair_retries_after_either_wording(refusal):
+    """The probe and the repair have to agree on what the defect looks like."""
+    crs = ccrs.PlateCarree()
+    rings = boundary_hugging_rings(crs)
+    covered = shapely.union_all([sgeom.Polygon(ring) for ring in rings])
+
+    result = crs._rings_to_multi_polygon(rings, True)
+
+    assert isinstance(result, sgeom.MultiPolygon)
+    assert result.area == pytest.approx(crs.domain.difference(covered).area, rel=1e-6)
+
+
+@pytest.mark.parametrize("name, module", [("sgeom", sgeom), ("shapely", shapely)])
+def test_the_swap_reaches_shapely_by_either_name(name, module, monkeypatch):
+    """Cartopy 0.26 binds ``shapely`` where 0.25 bound ``shapely.geometry``.
+
+    Recognising the error is worth nothing if the retry then swaps a name
+    cartopy no longer reads.
+    """
+    for other in cartopy_polygon_fix._SHAPELY_NAMES:
+        monkeypatch.delattr(ccrs, other, raising=False)
+    monkeypatch.setattr(ccrs, name, module, raising=False)
+
+    square = sgeom.box(0, 0, 1, 1)
+    seam = sgeom.LineString([(1, 0), (2, 0)])
+    mixed = sgeom.GeometryCollection([square, seam])
+
+    with cartopy_polygon_fix._polygonal_multipolygon():
+        swapped = getattr(ccrs, name)
+        assert swapped.MultiPolygon([mixed]).equals(square)
+        assert isinstance(sgeom.MultiPolygon([square]), swapped.MultiPolygon)
+        assert swapped.Polygon is sgeom.Polygon
+
+    assert getattr(ccrs, name) is module
+
+
 def test_the_probe_reports_the_defect_gone_once_patched():
     """The guard that makes this module retire itself.
 
@@ -133,25 +227,42 @@ def test_applying_twice_does_not_stack_a_second_wrapper():
     assert ccrs.Projection._rings_to_multi_polygon is patched_once
 
 
-def test_unrelated_type_errors_still_reach_the_caller():
-    """The repair catches one sentence, not the draw path.
+@pytest.mark.parametrize("error", [
+    TypeError("nothing to do with subscripting"),
+    ValueError("nothing to do with polygons"),
+    # Two that the very same constructor raises, for reasons of their own.
+    ValueError("A linearring requires at least 4 coordinates."),
+    ValueError("Sequences of multi-polygons are not valid arguments"),
+    # The right words on the wrong exception are still not the defect.
+    RuntimeError("Input must be valid Polygon objects"),
+], ids=lambda error: f"{type(error).__name__}-{str(error)[:20]}")
+def test_unrelated_errors_still_reach_the_caller(error):
+    """The repair catches two sentences, not the draw path.
 
-    A blanket ``except TypeError`` here would swallow real breakage in
-    everything cartopy calls while projecting, and the symptom would be a map
-    that silently stops updating rather than a traceback anyone could act on.
+    A blanket ``except`` here would swallow real breakage in everything cartopy
+    calls while projecting, and the symptom would be a map that silently stops
+    updating rather than a traceback anyone could act on. Nor may it retry: the
+    second run would raise the same thing, so only the count gives it away.
     """
     class DomainRaises:
         """Stands in for a projection that fails for some *other* reason."""
 
+        asked = 0
+
         @property
         def domain(self):
-            raise TypeError("nothing to do with subscripting")
+            self.asked += 1
+            raise error
 
+    projection = DomainRaises()
     wrapper = ccrs.Projection._rings_to_multi_polygon
     rings = boundary_hugging_rings(ccrs.PlateCarree())
 
-    with pytest.raises(TypeError, match="nothing to do with subscripting"):
-        wrapper(DomainRaises(), rings, True)
+    with pytest.raises(type(error)) as raised:
+        wrapper(projection, rings, True)
+
+    assert raised.value is error
+    assert projection.asked == 1
 
 
 @pytest.mark.parametrize("name", EVERY_PROJECTION)
