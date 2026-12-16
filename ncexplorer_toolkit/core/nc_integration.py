@@ -312,6 +312,47 @@ def magics_environment(binary: Optional[str]) -> Dict[str, str]:
     return {"MAGPLUS_HOME": str(home)}
 
 
+#: The directory ``build.py`` stages a CDO into, and the data files a Linux
+#: build puts inside it, as ``(variable, path relative to that directory)``.
+#:
+#: Magics is not the only library that opens files by path. On Linux the
+#: libraries come from conda-forge, which compiles the *build machine's* prefix
+#: into each of them: ecCodes then cannot read or write GRIB2 without its
+#: definitions, PROJ cannot look up a coordinate system without ``proj.db``,
+#: and fontconfig finds no font to label a plot with. Homebrew's ecCodes
+#: carries its definitions inside the library, which is why macOS never needed
+#: this and stages none of it.
+#:
+#: One decision in two files, as with ``_BUNDLED_MAGICS_DIRNAME``: the writer is
+#: ``build._bundle_library_data``.
+_CDO_BUNDLE_DIRNAME = "cdo_bundle"
+_BUNDLED_DATA_FILES = (
+    ("ECCODES_DEFINITION_PATH", "eccodes/definitions"),
+    ("ECCODES_SAMPLES_PATH", "eccodes/samples"),
+    ("PROJ_DATA", "proj"),
+    ("FONTCONFIG_FILE", "fonts/fonts.conf"),
+)
+
+
+def bundle_environment(binary: Optional[str]) -> Dict[str, str]:
+    """Everything a bundled CDO must be told about where its own data is.
+
+    Empty for any CDO the app did not ship. The directory name is checked, and
+    not only whether the files are there, because an unbundled binary is plain
+    ``"cdo"``: its parent is ``.``, and a user working in a folder that happens
+    to contain ``proj/`` would have PROJ pointed at it.
+    """
+    environment = magics_environment(binary)
+    if binary and Path(binary).parent.name == _CDO_BUNDLE_DIRNAME:
+        bundle = Path(binary).parent
+        environment.update({
+            name: str(bundle / relative)
+            for name, relative in _BUNDLED_DATA_FILES
+            if (bundle / relative).exists()
+        })
+    return environment
+
+
 def stderr_indicates_failure(stderr: Optional[str]) -> bool:
     """True when CDO's stderr says the run produced nothing usable.
 
@@ -404,7 +445,7 @@ def _bundled_cdo_path() -> Optional[str]:
     candidates = [
         # macOS .app layout: MacOS/NCExplorer -> ../Resources/cdo_bundle/cdo
         exe_dir.parent / "Resources" / "cdo_bundle" / "cdo",
-        # Linux / Windows one-file layout: same directory as the executable
+        # Linux folder layout (and Windows): same directory as the executable
         exe_dir / "cdo_bundle" / ("cdo.exe" if sys.platform == "win32" else "cdo"),
     ]
 
@@ -2477,9 +2518,9 @@ class NCExplorerIntegration:
                     timeout=timeout,
                     cwd=cwd,
                     # None for every run that declares no overrides *and* no
-                    # bundled Magics data, which is the inherit-unchanged
-                    # behaviour this call had before ``env`` existed. See
-                    # :func:`run_environment` and :func:`magics_environment`.
+                    # bundled data, which is the inherit-unchanged behaviour
+                    # this call had before ``env`` existed. See
+                    # :func:`run_environment` and :func:`bundle_environment`.
                     env=run_environment(self._run_env(env)),
                     # DEVNULL rather than the inherited stdin, always. See this
                     # method's docstring for what that was costing.
@@ -2529,15 +2570,15 @@ class NCExplorerIntegration:
 
         One place, because the synchronous and the asynchronous paths must hand
         CDO the same environment and had no shared step where that could be
-        guaranteed. Today the only addition is ``MAGPLUS_HOME`` for a bundled
-        MAGICS build — see :func:`magics_environment` for why leaving it unset
-        fails quietly rather than loudly.
+        guaranteed. The additions are the data paths of a bundled CDO — see
+        :func:`bundle_environment`, and :func:`magics_environment` for why
+        leaving ``MAGPLUS_HOME`` unset fails quietly rather than loudly.
 
         The caller wins on a collision, deliberately: a user who sets
         ``MAGPLUS_HOME`` explicitly is pointing at their own Magics
         installation, and this should not overrule them.
         """
-        merged = dict(magics_environment(self.NCExplorer_binary))
+        merged = bundle_environment(self.NCExplorer_binary)
         merged.update({str(k): str(v) for k, v in (overrides or {}).items()})
         return merged
 

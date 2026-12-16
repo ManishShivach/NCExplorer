@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Manish Shivach
+# SPDX-License-Identifier: MIT
+
+# What build.py needs on top of the app's own requirements.
+-r requirements.txt
+
+pyinstaller==6.22.3
+# The only vector engine in a packaged app; build.py refuses to run without it.
+fiona==1.10.1
+# Cartopy's image transforms. Not a dependency of anything above.
+scipy>=1.18
+# Bundles cdo on Linux (build.bundle_cdo_linux).
+patchelf==0.17.2.4; sys_platform == "linux"

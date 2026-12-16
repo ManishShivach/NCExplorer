@@ -8,7 +8,8 @@ Pipeline (per invocation):
 
 Cross-platform artefact paths:
     Windows : dist/NCExplorer.exe          (one-file)
-    Linux   : dist/NCExplorer              (one-file ELF)
+    Linux   : dist/NCExplorer/             (folder; inner ELF hashed)
+              dist/NCExplorer-<ver>-linux-x86_64.AppImage  (for distribution)
     macOS   : dist/NCExplorer.app          (bundle; inner Mach-O hashed)
               dist/NCExplorer-<ver>-macos.dmg  (disk image for distribution)
 
@@ -19,6 +20,11 @@ the MAGICS-enabled one under ``$CDO_MAGICS_PREFIX`` if ``provision_cdo_macos.sh`
 has built one, otherwise whatever is on ``PATH`` — see ``_find_system_cdo``.
 Bundling a CDO without MAGICS warns rather than fails; ``--require-magics``
 turns that back into a refusal.
+
+The Linux build does the same into ``dist/NCExplorer/cdo_bundle/``, with the
+CDO from ``provision_cdo_linux.sh``. It has to run *on* Linux: pyinstaller does
+not cross-compile. ``.github/workflows/linux-build.yml`` is that machine for
+anyone who does not have one.
 
 Single source of truth for version + name comes from
 ncexplorer_toolkit/__version__.py — never duplicated here.
@@ -39,8 +45,10 @@ Usage:
     python build.py --no-smoke-test      # skip artefact invocation
     python build.py --no-checksum        # skip SHA256 generation
     python build.py --no-installer       # never offer Inno Setup
-    python build.py --no-cdo-bundle      # (macOS) skip bundling cdo + dylibs
+    python build.py --no-cdo-bundle      # (macOS, Linux) skip bundling cdo
     python build.py --no-dmg             # (macOS) skip .dmg packaging
+    python build.py --no-appimage        # (Linux) skip AppImage packaging
+    python build.py --fetch-natural-earth  # download the offline basemap, exit
     python build.py --require-magics     # refuse to ship a CDO without MAGICS
 """
 
@@ -54,6 +62,7 @@ import json
 import logging
 import os
 import platform
+import re
 import runpy
 import shutil
 import subprocess
@@ -89,14 +98,16 @@ def primary_artefact() -> Path:
         return DIST / f"{APP_NAME}.exe"
     if sys.platform == "darwin":
         return DIST / f"{APP_NAME}.app"            # bundle directory
-    return DIST / APP_NAME                          # Linux ELF
+    return DIST / APP_NAME                          # Linux folder
 
 
 def hashable_binary() -> Path:
     """Return the file (not directory) that should be hashed and smoke-tested."""
     if sys.platform == "darwin":
         return DIST / f"{APP_NAME}.app" / "Contents" / "MacOS" / APP_NAME
-    return primary_artefact()
+    if sys.platform == "win32":
+        return primary_artefact()
+    return primary_artefact() / APP_NAME
 
 
 def platform_label() -> str:
@@ -343,6 +354,24 @@ def _requested_natural_earth() -> tuple[list[tuple[str, str]], list[str]]:
     return layers, scales
 
 
+def fetch_natural_earth_data() -> None:
+    """Download every layer :func:`gather_natural_earth_data` will look for.
+
+    For a build machine that has never drawn a map, which is every CI run. The
+    download is Cartopy's own, into the cache the gather step reads; a layer
+    already there is not fetched again. Errors propagate: the point of asking
+    for this is that the bundle must not lack the basemap.
+    """
+    from cartopy.io import shapereader
+
+    layers, scales = _requested_natural_earth()
+    for scale in scales:
+        for category, name in layers:
+            path = shapereader.natural_earth(
+                resolution=scale, category=category, name=name)
+            log.info("Natural Earth: %s", path)
+
+
 def gather_natural_earth_data() -> list[str]:
     """Stage the Natural Earth shapefiles the offline basemap needs.
 
@@ -363,9 +392,8 @@ def gather_natural_earth_data() -> list[str]:
     if not data_dir.is_dir():
         log.warning(
             "Cartopy data dir %s does not exist — the packaged app will have no "
-            "offline basemap.  Populate it first (draw an offline map once from "
-            "source, or `python -c \"import cartopy.io.shapereader as s; "
-            "s.natural_earth(name='land')\"`) and rebuild.",
+            "offline basemap.  Populate it first with "
+            "`python build.py --fetch-natural-earth` and rebuild.",
             data_dir,
         )
         return []
@@ -452,8 +480,10 @@ def build_pyinstaller_command(*, debug: bool) -> list[str]:
     # macOS uses --onedir because PyInstaller is deprecating --onefile +
     # --windowed for .app bundles (an error in v7.0) — a .app cannot be a
     # single file and the self-extracting bootloader clashes with Gatekeeper
-    # / Hardened Runtime.  Windows / Linux stay on --onefile.
-    cmd.append("--onedir" if sys.platform == "darwin" else "--onefile")
+    # / Hardened Runtime.  Linux uses it too: the AppImage is already the one
+    # file a user downloads, and --onefile would unpack the whole app into /tmp
+    # on every launch to achieve the same thing.  Windows stays on --onefile.
+    cmd.append("--onefile" if sys.platform == "win32" else "--onedir")
     cmd.append("--console" if debug else "--windowed")
 
     cmd += _find_icon()
@@ -690,7 +720,8 @@ def check_cdo_capabilities(cdo: Path | None = None, *,
     emit("library alone does nothing, because the existing binary will")
     emit("never pick it up. The bundled CDO is the one every user gets.")
     emit("")
-    emit("    ./provision_cdo_macos.sh")
+    emit("    ./%s", "provision_cdo_macos.sh" if sys.platform == "darwin"
+         else "provision_cdo_linux.sh")
     emit("")
     # No PATH export is suggested any more: _find_system_cdo picks the
     # provisioned binary up from its prefix directly, and telling someone to
@@ -803,6 +834,8 @@ def smoke_test(*, timeout: int = 90) -> bool:
         return False
 
     log.info("Smoke test passed.")
+    if sys.platform.startswith("linux"):
+        return smoke_test_linux_cdo()
     return smoke_test_bundled_cdo()
 
 
@@ -1010,6 +1043,39 @@ def smoke_test_bundled_cdo(*, timeout: int = 120) -> bool:
     return True
 
 
+def smoke_test_linux_cdo(*, timeout: int = 300) -> bool:
+    """Ask the frozen app itself to use the CDO it ships.
+
+    Unlike :func:`smoke_test_bundled_cdo` this does not start ``cdo`` directly.
+    A Linux bundle depends on five environment variables the *app* sets, so a
+    test that set them here would be testing this file and not the app.
+    """
+    if not (primary_artefact() / _CDO_BUNDLE_DIRNAME / "cdo").exists():
+        log.info("No bundled CDO to smoke-test.")
+        return True
+
+    try:
+        result = subprocess.run([str(hashable_binary()), "--check-cdo"],
+                                capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.error("Could not run the CDO check: %s", exc)
+        return False
+
+    emit = log.info if result.returncode == 0 else log.error
+    for line in (result.stdout + result.stderr).splitlines():
+        emit("  %s", line)
+    if result.returncode != 0:
+        log.error("THE PACKAGED APP CANNOT USE THE CDO IT SHIPS.")
+        return False
+
+    # It falls back to PATH when the bundled one does not start, which on a
+    # build machine is a CDO that works — and is not in the download.
+    if f"/{_CDO_BUNDLE_DIRNAME}/cdo" not in result.stdout:
+        log.error("The app ignored its bundled CDO and used another one.")
+        return False
+    return True
+
+
 # ---------------------------------------------------------------------------
 # SHA256 checksum
 # ---------------------------------------------------------------------------
@@ -1083,11 +1149,12 @@ def create_installer() -> bool:
 _SYSTEM_DYLIB_PREFIXES = ("/usr/lib/", "/System/")
 
 
-#: Where ``provision_cdo_macos.sh`` installs the MAGICS-enabled CDO it builds.
+#: Where ``provision_cdo_macos.sh`` and ``provision_cdo_linux.sh`` install the
+#: MAGICS-enabled CDO they build.
 #:
-#: Read from the same environment variable the script itself reads, defaulting
-#: to the same path, so the two agree by construction rather than by both
-#: hard-coding a string that one of them can later change alone.
+#: Read from the same environment variable the scripts themselves read,
+#: defaulting to the same path, so they agree by construction rather than by
+#: each hard-coding a string that one of them can later change alone.
 _CDO_MAGICS_PREFIX = Path(
     os.environ.get("CDO_MAGICS_PREFIX") or Path.home() / ".local" / "cdo-magics"
 )
@@ -1114,7 +1181,7 @@ def _cdo_has_magics(cdo: Path) -> bool:
 def _find_system_cdo() -> Path | None:
     """Locate a usable ``cdo`` on the build host.
 
-    A CDO provisioned by ``provision_cdo_macos.sh`` wins over ``PATH``, and this
+    A CDO provisioned by ``provision_cdo_*.sh`` wins over ``PATH``, and this
     is the one place in the search order that is a preference rather than a
     fallback. The reason is that MAGICS is a compile-time link: Homebrew's
     ``cdo`` cannot acquire it, so on a host that has both, the Homebrew binary
@@ -1505,7 +1572,9 @@ def _magics_share_dir(cdo: Path) -> Path | None:
     machine and nowhere else — which is the exact failure this whole function
     exists to prevent.
     """
-    for dep in _collect_dylib_closure(cdo):
+    closure = (_collect_dylib_closure(cdo) if sys.platform == "darwin"
+               else _elf_closure(cdo).values())
+    for dep in closure:
         if not dep.name.startswith("libMagPlus"):
             continue
         # <prefix>/lib/libMagPlus.dylib -> <prefix>/share/magics
@@ -2131,16 +2200,244 @@ def create_dmg(app_path: Path) -> Path | None:
     return dmg_path
 
 
-def write_dmg_checksum(dmg_path: Path) -> None:
-    """Sidecar SHA256 for the DMG itself (separate from the .app hash)."""
+def write_download_checksum(download: Path) -> None:
+    """Sidecar SHA256 for the .dmg or .AppImage itself, apart from the app's."""
     h = hashlib.sha256()
-    with dmg_path.open("rb") as fh:
+    with download.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
-    sidecar = dmg_path.with_suffix(dmg_path.suffix + ".sha256")
-    sidecar.write_text(f"{h.hexdigest()}  {dmg_path.name}\n", encoding="utf-8")
-    log.info("DMG SHA256: %s", h.hexdigest())
-    log.info("Wrote DMG checksum: %s", sidecar.relative_to(ROOT))
+    sidecar = download.with_suffix(download.suffix + ".sha256")
+    sidecar.write_text(f"{h.hexdigest()}  {download.name}\n", encoding="utf-8")
+    log.info("%s SHA256: %s", download.name, h.hexdigest())
+    log.info("Wrote checksum: %s", sidecar.relative_to(ROOT))
+
+
+# ---------------------------------------------------------------------------
+# Linux — CDO bundling + AppImage packaging
+# ---------------------------------------------------------------------------
+#
+# The same idea as the macOS section with the ELF tools: copy ``cdo`` and every
+# library it loads into one flat directory, and point each file at its own
+# directory. Two things differ.
+#
+# * The C library is never copied. It has to match the running kernel's loader,
+#   so a program is built against an old one and uses whatever the machine has.
+# * conda-forge's libraries have the build machine's prefix compiled in, so
+#   their data files are copied as well and the app says where they are. See
+#   ``nc_integration.bundle_environment``.
+# ---------------------------------------------------------------------------
+
+#: Must match ``nc_integration._CDO_BUNDLE_DIRNAME``.
+_CDO_BUNDLE_DIRNAME = "cdo_bundle"
+
+#: The parts of glibc, which come from the machine the app runs on.
+_GLIBC_LIBRARY = re.compile(
+    r"^(ld-linux.*|lib(c|m|dl|rt|pthread|resolv|util|anl|mvec|nsl|nss_.*"
+    r"|thread_db|BrokenLocale))\.so(\.\d+)*$"
+)
+
+#: The libraries whose ``share/<name>`` directory is copied to
+#: ``cdo_bundle/<name>``, which is where ``bundle_environment`` looks for it.
+_LIBRARY_DATA = {"libeccodes.so": "eccodes", "libproj.so": "proj"}
+
+#: A fontconfig setup with one font and no reference to the host's. Magics
+#: labels plots through pango, which draws nothing at all when fontconfig has
+#: no configuration. DejaVu Sans comes from matplotlib, so it is already part
+#: of what this app ships and is licensed to.
+_FONTS_CONF = """\
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir prefix="relative">.</dir>
+  <cachedir prefix="xdg">fontconfig</cachedir>
+</fontconfig>
+"""
+
+
+def _parse_ldd(output: str) -> tuple[dict[str, Path], list[str]]:
+    """``({name asked for: file found}, [names not found])`` from ``ldd``.
+
+    Keyed by the name the binary asks for (``libproj.so.25``) and not the file
+    it resolves to (``libproj.so.25.9.8.1``), because the first is what the
+    loader will look for in the bundle. Lines without ``=>`` are the kernel's
+    vdso and the loader, neither of which is a file to copy.
+    """
+    found: dict[str, Path] = {}
+    missing: list[str] = []
+    for line in output.splitlines():
+        name, arrow, target = line.strip().partition(" => ")
+        if not arrow or _GLIBC_LIBRARY.match(Path(name).name):
+            continue
+        if target.startswith("not found"):
+            missing.append(name)
+        else:
+            found[Path(name).name] = Path(target.rsplit(" (", 1)[0])
+    return found, missing
+
+
+def _elf_closure(binary: Path) -> dict[str, Path]:
+    """Every library ``binary`` loads, directly or not, except glibc's.
+
+    ``ldd`` already follows the whole tree, so there is no walk to write. A
+    library it cannot find raises: bundling around the gap produces a CDO that
+    fails on every machine.
+    """
+    out = subprocess.check_output(["ldd", str(binary)], text=True)
+    found, missing = _parse_ldd(out)
+    if missing:
+        raise RuntimeError(f"{binary} needs libraries that are not installed: "
+                           f"{', '.join(missing)}")
+    return found
+
+
+def _bundle_library_data(libraries: dict[str, Path], bundle_dir: Path) -> None:
+    """Copy the files ecCodes, PROJ and fontconfig open by path."""
+    for prefix, share_name in _LIBRARY_DATA.items():
+        for name, path in libraries.items():
+            if not name.startswith(prefix):
+                continue
+            # <prefix>/lib/libproj.so.25, or Debian's <prefix>/lib/<triplet>/…
+            lib_dir = path.resolve().parent
+            share = next((up / "share" / share_name
+                          for up in (lib_dir.parent, lib_dir.parent.parent)
+                          if (up / "share" / share_name).is_dir()), None)
+            if share is None:
+                log.warning("No share/%s near %s — that data will be missing.",
+                            share_name, path)
+                continue
+            log.info("Bundling %s data from %s", share_name, share)
+            shutil.copytree(share, bundle_dir / share_name)
+
+    import matplotlib
+    fonts = bundle_dir / "fonts"
+    fonts.mkdir()
+    source = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    for font in ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "LICENSE_DEJAVU"):
+        shutil.copy2(source / font, fonts / font)
+    (fonts / "fonts.conf").write_text(_FONTS_CONF, encoding="utf-8")
+
+
+def bundle_cdo_linux(app_dir: Path) -> bool:
+    """Stage ``cdo``, its libraries and their data in ``cdo_bundle/``.
+
+    Returns False when the build host has no CDO, in which case the app uses
+    the one on the user's PATH.
+    """
+    cdo = _find_system_cdo()
+    if cdo is None:
+        log.warning("No cdo on this machine, so none is bundled. Run "
+                    "./provision_cdo_linux.sh to build one.")
+        return False
+    patchelf = shutil.which("patchelf")
+    if patchelf is None:
+        raise RuntimeError("patchelf is required to bundle cdo: "
+                           "pip install -r requirements-build.txt")
+
+    log.info("Bundling cdo from %s", cdo)
+    bundle_dir = app_dir / _CDO_BUNDLE_DIRNAME
+    if bundle_dir.exists():
+        shutil.rmtree(bundle_dir)
+    bundle_dir.mkdir()
+
+    libraries = _elf_closure(cdo)
+    for name, source in {"cdo": cdo, **libraries}.items():
+        target = bundle_dir / name
+        shutil.copy2(source, target)
+        target.chmod(0o755)
+        # --force-rpath writes DT_RPATH, which the loader honours *before*
+        # LD_LIBRARY_PATH; the default DT_RUNPATH comes after it. Many climate
+        # researchers work on machines where `module load netcdf` sets that
+        # variable, and this CDO must not pick those libraries up.
+        subprocess.run([patchelf, "--force-rpath", "--set-rpath", "$ORIGIN",
+                        str(target)], check=True)
+
+    _bundle_library_data(libraries, bundle_dir)
+    _bundle_magics_data(cdo, bundle_dir)
+
+    # Everything must now come from the bundle. A library still found at its
+    # original path works on this machine and on no other.
+    stray = {name: path for name, path in _elf_closure(bundle_dir / "cdo").items()
+             if path.resolve().parent != bundle_dir.resolve()}
+    if stray:
+        raise RuntimeError(f"The bundled cdo still loads from outside: {stray}")
+
+    total = sum(f.stat().st_size for f in bundle_dir.rglob("*") if f.is_file())
+    log.info("%s/: cdo and %d libraries, %.1f MB with data",
+             _CDO_BUNDLE_DIRNAME, len(libraries), total / (1024 * 1024))
+    return True
+
+
+_DESKTOP_ENTRY = f"""\
+[Desktop Entry]
+Type=Application
+Name={APP_NAME}
+GenericName=Climate Data Analysis
+Comment=Explore and process climate data with CDO
+Exec={APP_NAME}
+Icon={APP_NAME}
+Terminal=false
+Categories=Science;Education;
+StartupWMClass={APP_NAME}
+"""
+
+#: ``readlink -f`` because the AppImage may be started through a symlink.
+_APP_RUN = f"""\
+#!/bin/sh
+here="$(dirname "$(readlink -f "$0")")"
+exec "$here/usr/lib/{APP_NAME}/{APP_NAME}" "$@"
+"""
+
+
+def stage_appdir(app_dir: Path, appdir: Path) -> None:
+    """Lay ``app_dir`` out as an AppDir, the folder an AppImage is made from."""
+    if appdir.exists():
+        shutil.rmtree(appdir)
+    shutil.copytree(app_dir, appdir / "usr" / "lib" / APP_NAME, symlinks=True)
+
+    run = appdir / "AppRun"
+    run.write_text(_APP_RUN, encoding="utf-8")
+    run.chmod(0o755)
+    (appdir / f"{APP_NAME}.desktop").write_text(_DESKTOP_ENTRY, encoding="utf-8")
+
+    from PIL import Image
+    with Image.open(BRANDING_ICON_PNG) as icon:
+        icon.convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS).save(
+            appdir / f"{APP_NAME}.png")
+    (appdir / ".DirIcon").symlink_to(f"{APP_NAME}.png")
+
+
+def create_appimage(app_dir: Path) -> Path | None:
+    """Pack the app folder into one file that runs on most distributions.
+
+    ``appimagetool`` is looked up on PATH or in ``$APPIMAGETOOL``. The small
+    program it puts in front of the app is downloaded unless
+    ``$APPIMAGE_RUNTIME`` names a local copy, which is how the workflow pins it.
+    """
+    tool = os.environ.get("APPIMAGETOOL") or shutil.which("appimagetool")
+    if tool is None:
+        log.warning("appimagetool not found — skipping the AppImage.")
+        log.warning("Download: https://github.com/AppImage/appimagetool/releases")
+        return None
+
+    arch = platform.machine()
+    target = DIST / f"{APP_NAME}-{APP_VERSION}-linux-{arch}.AppImage"
+    target.unlink(missing_ok=True)
+
+    appdir = ROOT / "build" / "AppDir"
+    stage_appdir(app_dir, appdir)
+
+    cmd = [tool, "--no-appstream"]
+    if runtime := os.environ.get("APPIMAGE_RUNTIME"):
+        cmd += ["--runtime-file", runtime]
+    rc = subprocess.run([*cmd, str(appdir), str(target)],
+                        env={**os.environ, "ARCH": arch}).returncode
+    if rc != 0 or not target.exists():
+        log.error("appimagetool failed (exit code %d).", rc)
+        return None
+
+    log.info("AppImage created: %s (%.1f MB)", target.relative_to(ROOT),
+             target.stat().st_size / (1024 * 1024))
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -2170,9 +2467,14 @@ def parse_args() -> argparse.Namespace:
                    help="fail the build unless the CDO to be bundled has "
                         "MAGICS — for release builds")
     p.add_argument("--no-cdo-bundle", action="store_true",
-                   help="(macOS) Skip bundling the system cdo binary into the .app.")
+                   help="(macOS, Linux) Skip bundling the cdo binary into the app.")
     p.add_argument("--no-dmg", action="store_true",
                    help="(macOS) Skip packaging the .app into a .dmg.")
+    p.add_argument("--no-appimage", action="store_true",
+                   help="(Linux) Skip packaging the app into an AppImage.")
+    p.add_argument("--fetch-natural-earth", action="store_true",
+                   help="Download the offline basemap layers the build bundles, "
+                        "and exit.")
     p.add_argument("-v", "--verbose", action="store_true",
                    help="Verbose logging (DEBUG level).")
     return p.parse_args()
@@ -2201,6 +2503,10 @@ def main() -> int:
         clean_build()
         return 0
 
+    if args.fetch_natural_earth:
+        fetch_natural_earth_data()
+        return 0
+
     if not args.skip_clean:
         clean_build()
 
@@ -2227,7 +2533,9 @@ def main() -> int:
 
     # macOS post-pyinstaller: inject CDO and re-sign before the smoke test, so
     # the test exercises the same artefact users will run.
-    dmg_path: Path | None = None
+    download: Path | None = None
+    if sys.platform.startswith("linux") and not args.no_cdo_bundle:
+        bundle_cdo_linux(art)
     if sys.platform == "darwin":
         if not args.no_cdo_bundle:
             bundle_cdo_into_app(art)
@@ -2240,7 +2548,8 @@ def main() -> int:
     verify_branding(art)
 
     size_mb = (
-        sum(f.stat().st_size for f in art.rglob("*") if f.is_file())
+        sum(f.stat().st_size for f in art.rglob("*")
+            if f.is_file() and not f.is_symlink())
         if art.is_dir() else art.stat().st_size
     ) / (1024 * 1024)
     log.info("Artefact: %s  (%.1f MB)", art.relative_to(ROOT), size_mb)
@@ -2253,9 +2562,11 @@ def main() -> int:
         write_checksum()
 
     if sys.platform == "darwin" and not args.no_dmg:
-        dmg_path = create_dmg(art)
-        if dmg_path and not args.no_checksum:
-            write_dmg_checksum(dmg_path)
+        download = create_dmg(art)
+    if sys.platform.startswith("linux") and not args.no_appimage:
+        download = create_appimage(art)
+    if download and not args.no_checksum:
+        write_download_checksum(download)
 
     if sys.platform == "win32" and not args.no_installer:
         try:
@@ -2267,8 +2578,8 @@ def main() -> int:
 
     log.info("=" * 60)
     log.info("BUILD COMPLETE  ·  %s", art.relative_to(ROOT))
-    if dmg_path and dmg_path.exists():
-        log.info("Disk image: %s", dmg_path.relative_to(ROOT))
+    if download and download.exists():
+        log.info("Download: %s", download.relative_to(ROOT))
     if sys.platform == "darwin":
         # The single most common support question for an ad-hoc signed app, so
         # the answer ships with the build output rather than only in the README.

@@ -570,7 +570,7 @@ cdo --config all
 
 Three of those decide whether operators in this application can run:
 
-| Feature | Operators | Shipped in the macOS `.app` | If missing |
+| Feature | Operators | Shipped in the macOS and Linux apps | If missing |
 |---|---|---|---|
 | **MAGICS** | `contour`, `shaded`, `grfill`, `vector`, `stream`, `graph` | Yes | The six stay visible in the Graphics menu but are greyed out, with the reason on hover. Runs are refused before CDO is started. |
 | **FFTW3** | `fourier2grid`, and the `linear`/`cubic` types of the spectral-to-gridpoint transforms (`sp2gpl`, `dv2uv`, `dv2uvl`) | Yes | The operator runs and CDO aborts; NCExplorer translates the abort into a sentence naming the build. |
@@ -601,15 +601,22 @@ for a single operator. `cmorlite` needs no CMOR runtime and is unaffected.
 
 ## Building the bundled CDO yourself
 
-The macOS `.app` embeds whatever `cdo` the build host has, so plotting support
-comes from the build machine rather than from anything the end user installs. To
-reproduce it:
+The macOS and Linux apps embed whatever `cdo` the build host has, so plotting
+support comes from the build machine rather than from anything the end user
+installs. To reproduce it on macOS:
 
 ```bash
 ./provision_cdo_macos.sh
 ```
 
-That installs the libraries via Homebrew, builds CDO from source against them,
+On Linux (x86_64, with conda, mamba or micromamba installed):
+
+```bash
+./provision_cdo_linux.sh
+```
+
+Each installs the libraries — from Homebrew on macOS, from conda-forge on
+Linux — builds the same CDO 2.6.3 from source against them,
 and refuses to finish unless the result both reports `has-magics:yes` **and**
 renders a real test plot of a plausible size. It is idempotent — re-running with
 a good binary already in place exits immediately — and it needs no `sudo`.
@@ -650,7 +657,12 @@ installation is one the user cannot recover from.
 
 ## Building a standalone executable
 
-`build.py` wraps PyInstaller to produce an artefact for the host platform:
+`build.py` wraps PyInstaller to produce an artefact for the host platform. It
+needs a few packages the app itself does not:
+
+```bash
+pip install -r requirements-build.txt
+```
 
 ```bash
 python build.py
@@ -676,6 +688,38 @@ Preview the splash on its own:
 ```bash
 python splash_screen.py
 ```
+
+### Building for Linux
+
+PyInstaller does not cross-compile, so the Linux app has to be built on Linux.
+[`.github/workflows/linux-build.yml`](.github/workflows/linux-build.yml) does
+that on GitHub's machines, so a Mac is enough: it runs for pull requests that
+touch the packaging, for `v*` tags, and from **Actions → Build Linux AppImage →
+Run workflow**. The AppImage and its checksum are attached to the run under
+**Artifacts**, next to a screenshot of the app on each distribution it was
+checked on. Nothing is published; attach the files to a release yourself.
+
+On a Linux machine the same build is:
+
+```bash
+./provision_cdo_linux.sh && python build.py --fetch-natural-earth && python build.py --require-magics
+```
+
+That gives `dist/NCExplorer/`, and an AppImage too when
+[appimagetool](https://github.com/AppImage/appimagetool/releases) is on `PATH`.
+`scripts/check_linux_appimage.sh` is the check the workflow runs.
+
+### Running the AppImage
+
+It needs x86_64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and
+later), and nothing else installed — CDO is inside.
+
+```bash
+chmod +x NCExplorer-1.0.0-linux-x86_64.AppImage && ./NCExplorer-1.0.0-linux-x86_64.AppImage
+```
+
+If it reports that it cannot mount itself, the machine has no FUSE; add
+`--appimage-extract-and-run`.
 
 ### Opening a downloaded release on macOS
 
@@ -874,6 +918,8 @@ docs/           Operator audit output and project write-ups
 main.py         Application entry point
 build.py        PyInstaller build script — the only build definition
 provision_cdo_macos.sh   Builds a MAGICS-enabled CDO for bundling
+provision_cdo_linux.sh   The same on Linux, from conda-forge libraries
+scripts/check_linux_appimage.sh  Checks an AppImage on another machine
 splash_screen.py         Standalone preview of the startup splash
 audit_operator_surfaces.py  Cross-checks the operator surfaces
 testCDOcommands.py       Operator test lab — pick operators, press Run
@@ -881,6 +927,7 @@ test_all_operators.py    The same sweep from the command line
 testCDO.py               Integration-layer tests (mocked, catalog and live)
 check_requirement.py     Dependency verification
 requirements.txt
+requirements-build.txt   What build.py needs on top of it
 ```
 
 The toolkit is import-cheap: PyQt6, Cartopy, rasterio and geopandas are loaded

@@ -11,9 +11,9 @@ no longer hold.
 
 | Platform | What `python build.py` produces today | Verdict |
 |---|---|---|
-| macOS arm64 | `NCExplorer.app` (882 MB) and a 387 MB `.dmg`, with a MAGICS-enabled CDO inside | **Supported.** The only artefact that contains everything it needs. |
+| macOS arm64 | `NCExplorer.app` (882 MB) and a 387 MB `.dmg`, with a MAGICS-enabled CDO inside | **Supported.** Contains everything it needs. |
 | macOS x86_64 | Never built here | Same code path; needs an Intel host or a cross build. |
-| Linux x86_64 | A one-file binary with no CDO in it | Build-from-source. Three known gaps, listed below. |
+| Linux x86_64 | `NCExplorer/` and an AppImage, with a MAGICS-enabled CDO inside | **Written, not yet run.** The first run of the workflow decides. |
 | Windows | A one-file `.exe` plus an Inno Setup installer that provisions CDO inside WSL | **Written, never executed on Windows.** |
 
 ## What changed since this note was first written
@@ -31,7 +31,7 @@ Cygwin — so every operator invocation on Windows crosses the WSL boundary, wit
 the user no longer has to know that. What it cannot buy is a self-contained
 "download and run" Windows artefact.
 
-## macOS: the only self-contained target
+## macOS
 
 `bundle_cdo_into_app` copies CDO plus the closure of its dynamic libraries into
 `Contents/Resources/cdo_bundle/` and rewrites the install names, so the app uses
@@ -68,26 +68,31 @@ be named `NCExplorer-0.5.0-windows-setup.exe` and would register that version in
 Add/Remove Programs. The version is defined in two places, which is why they
 have drifted.
 
-## Linux: three things to do first
+## Linux: self-contained, built on GitHub
 
-Nothing here is hard; none of it is done.
+**Added:** 2026-12-15, written on macOS and not yet run. The Linux build is done
+by `.github/workflows/linux-build.yml` and is meant to produce an x86_64 AppImage with its own
+CDO, as the macOS build does. What differs from macOS, and why:
 
-1. **Generalise the CDO bundling to ELF.** `bundle_cdo_into_app` is called only
-   under `sys.platform == "darwin"`, so a Linux build ships no CDO. The
-   dylib-closure walk (`otool -L` and `install_name_tool`) needs an ELF
-   equivalent (`ldd` and `patchelf --set-rpath '$ORIGIN'`). The code is
-   structured so this replaces `_otool_deps` and `_rewrite_install_names`
-   rather than requiring a rewrite.
-2. **Aim the one-file CDO probe at the extraction directory.**
-   `_bundled_cdo_path` looks for `cdo_bundle/` next to `sys.executable`. Under
-   `--onefile`, `sys.executable` is the self-extracting launcher, not the
-   extraction directory (`sys._MEIPASS`), so the probe inspects a directory the
-   build never writes to. Harmless today, because nothing is bundled there
-   either; it becomes a bug the moment step 1 lands.
-3. **Switch Linux to `--onedir`.** macOS is on `--onedir` because the `.app`
-   layout requires it, and everything else is on `--onefile`. Linux gains
-   nothing from a single file and pays the per-launch extraction cost described
-   next.
+1. **A folder, not a single file.** `--onedir`, packed into an AppImage. The
+   AppImage is already one file to download, so `--onefile` would only add the
+   per-launch extraction described next. It also puts `cdo_bundle/` beside the
+   executable, where `_bundled_cdo_path` was already looking.
+2. **CDO is compiled on the build machine.** `provision_cdo_linux.sh` uses
+   conda-forge's libraries and compiler, which target glibc 2.17. conda-forge's
+   own CDO goes from 2.6.1 to 2.6.5; the operator catalog describes 2.6.3.
+3. **More than libraries has to be bundled.** ecCodes' definitions, `proj.db`
+   and a font are opened by path, and conda-forge compiles the build machine's
+   path in. They are staged in `cdo_bundle/`, and `bundle_environment` tells CDO
+   where they are. Homebrew's ecCodes carries its definitions inside the
+   library, so macOS does not need this.
+4. **Two library paths have to be kept apart.** PyInstaller's launcher sets
+   `LD_LIBRARY_PATH` to the app's folder, and CDO would inherit it; `main.py`
+   puts the user's value back. The bundled CDO also uses `DT_RPATH`, so a
+   `module load netcdf` on a shared machine cannot replace its libraries.
+
+The build machine is Ubuntu 22.04, which sets the floor: glibc 2.35. There is no
+ARM build because fiona publishes no ARM Linux wheel.
 
 ## Cold start on the one-file platforms
 
@@ -106,18 +111,17 @@ macOS, so it would only help the platforms that are already worst off; and it
 must be closed explicitly with `pyi_splash.close()`, so any startup path that
 misses the call leaves a splash on screen with no owner.
 
-macOS uses `--onedir` and has no extraction phase, so its splash appears about a
-second after launch.
+macOS and Linux use `--onedir` and have no extraction phase. On macOS the splash
+appears about a second after launch.
 
-## The size the build reports is too large
+## The size the 1.0.0 build reported was too large
 
-`main()` measures the artefact with
+Fixed since: symlinks are no longer counted. `main()` measured the artefact with
 `sum(f.stat().st_size for f in art.rglob("*") if f.is_file())`. `Path.is_file()`
 follows symlinks, and PyInstaller fills `Contents/Frameworks` with symlinks into
 `Contents/Resources`, so every cross-linked file is counted twice. On the 1.0.0
 bundle that reports **1517.1 MB** against **854.4 MB** of real files, and `du`
-agrees with the smaller number. Adding `and not f.is_symlink()` fixes it. This
-is a reporting bug, not bloat.
+agrees with the smaller number. It was a reporting bug, not bloat.
 
 ## Where the 854 MB goes
 
@@ -213,15 +217,13 @@ caught all four.
 
 ## Recommendation
 
-**Keep macOS as the supported platform.** It is the only build where the
-artefact contains everything it needs, including a CDO that can plot.
+**Keep macOS as the supported platform** until the Linux workflow passes and the
+AppImage has been used on a real desktop.
 
 **Finish Windows or say it is unfinished.** The code exists and the design is
 sound, but nothing in it has run on Windows, and the installer version is
 already wrong. Either run the four cases in the `.iss` header and fix what they
 find, or state in the README that the Windows installer is untested.
-
-**Treat Linux as build-from-source** until the three steps above are done.
 
 **Add a build-environment preflight before the next release.** The 1.0.0 macOS
 artefact silently lost animation export, and nothing in the build or the smoke
