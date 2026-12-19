@@ -40,6 +40,9 @@ export const PLATFORMS: PlatformInfo[] = [
   },
 ];
 
+/** Format label for a file that is the app itself rather than an installer. */
+export const APP_FORMAT_LABEL = 'App, no installer (.exe)';
+
 export const FORMAT_LABEL: Record<string, string> = {
   dmg: 'Disk image (.dmg)',
   pkg: 'Installer package (.pkg)',

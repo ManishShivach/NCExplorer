@@ -2,7 +2,7 @@
 import Icon from './Icon.astro';
 import type { Asset, Release } from '../lib/releases';
 import { formatBytes, formatDate, archLabel, isPreviewData } from '../lib/releases';
-import { FORMAT_LABEL } from '../data/platforms';
+import { APP_FORMAT_LABEL, FORMAT_LABEL } from '../data/platforms';
 
 interface Props {
   asset: Asset;
@@ -11,8 +11,10 @@ interface Props {
   host?: string | null;
   /** Who the file works for, one sentence each. */
   notes?: string[];
+  /** The file is the app itself, not an installer. */
+  standalone?: boolean;
 }
-const { asset, release, host = null, notes = [] } = Astro.props;
+const { asset, release, host = null, notes = [], standalone = false } = Astro.props;
 const id = `sha-${asset.name.replace(/[^a-z0-9]/gi, '-')}`;
 const shaSource: Record<string, string> = {
   'github-digest': 'recorded by GitHub for the uploaded file',
@@ -26,7 +28,7 @@ const shaSource: Record<string, string> = {
     <h4 class="asset__name">{asset.name}</h4>
     <dl class="asset__meta">
       <div><dt>Architecture</dt><dd>{archLabel(asset)}</dd></div>
-      <div><dt>Format</dt><dd>{asset.format ? FORMAT_LABEL[asset.format] ?? asset.format : 'Unknown'}</dd></div>
+      <div><dt>Format</dt><dd>{standalone ? APP_FORMAT_LABEL : asset.format ? FORMAT_LABEL[asset.format] ?? asset.format : 'Unknown'}</dd></div>
       <div><dt>Size</dt><dd>{formatBytes(asset.size)}</dd></div>
       <div><dt>Version</dt><dd>{release.version}{release.prerelease ? ' (pre-release)' : ''}</dd></div>
       <div><dt>{host ? 'Shared' : 'Released'}</dt><dd><time datetime={release.publishedAt}>{formatDate(release.publishedAt)}</time></dd></div>

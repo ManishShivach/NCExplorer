@@ -49,7 +49,7 @@ const shortcuts = [
         <h2>Requirements</h2>
         <ul>
           <li><strong>Operating system:</strong> macOS, Windows or Linux. Installers are published on <a href={url('/download/')}>the download page</a> as they become available; running from source works on all three today.</li>
-          <li><strong>CDO</strong> (Climate Data Operators). The macOS app bundles its own. From source, install it yourself; on Windows it runs inside WSL.</li>
+          <li><strong>CDO</strong> (Climate Data Operators). The macOS app bundles its own. On Windows it runs inside WSL, and you install it there yourself for the downloaded app too. From source, install it yourself.</li>
           <li><strong>From source:</strong> Python 3.13 (3.12 also works; 3.14 is not yet supported because Cartopy has no packages for it), plus the packages in <code>requirements.txt</code>: PyQt6, Cartopy, xarray, netCDF4, cftime, geopandas, rasterio, matplotlib, numpy, pandas, shapely, contextily and others.</li>
           <li><strong>Optional:</strong> cmocean and cmcrameri add colormap families; imageio and imageio-ffmpeg enable GIF and MP4 animation export; pyogrio adds Idrisi vector support (KML and KMZ need nothing extra).</li>
         </ul>

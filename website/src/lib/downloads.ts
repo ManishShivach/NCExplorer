@@ -27,13 +27,23 @@ export function offerFor(platform: Platform): Offer | null {
   return null;
 }
 
-/** Platforms whose installer is currently offered from outside GitHub Releases. */
-export const sharedElsewhere: { platform: PlatformInfo; external: ExternalDownload }[] = PLATFORMS.flatMap((p) => {
-  const external = offerFor(p.id)?.external;
-  return external ? [{ platform: p, external }] : [];
-});
+/** Hosts outside GitHub Releases that downloads are currently offered from, with the platforms on each. */
+export const sharedElsewhere: { host: ExternalDownload['host']; platforms: PlatformInfo[] }[] = [];
+for (const platform of PLATFORMS) {
+  const host = offerFor(platform.id)?.external?.host;
+  if (!host) continue;
+  const known = sharedElsewhere.find((s) => s.host.name === host.name);
+  if (known) known.platforms.push(platform);
+  else sharedElsewhere.push({ host, platforms: [platform] });
+}
 
-/** e.g. "The macOS installer is currently shared on Google Drive." — null when every download is on GitHub. */
+/** e.g. "The macOS and Windows downloads are currently shared on Google Drive." */
+export function sharedSentence({ host, platforms }: (typeof sharedElsewhere)[number]): string {
+  const names = new Intl.ListFormat('en-GB').format(platforms.map((p) => p.name));
+  return `The ${names} ${platforms.length > 1 ? 'downloads are' : 'download is'} currently shared on ${host.name}.`;
+}
+
+/** One sentence per host; null when every download is on GitHub. */
 export const sharedElsewhereSentence: string | null = sharedElsewhere.length
-  ? sharedElsewhere.map(({ platform, external }) => `The ${platform.name} installer is currently shared on ${external.host.name}.`).join(' ')
+  ? sharedElsewhere.map(sharedSentence).join(' ')
   : null;

@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import { url } from '../lib/url';
-import { sharedElsewhere } from '../lib/downloads';
+import { sharedElsewhere, sharedSentence } from '../lib/downloads';
 const updated = '15 December 2026';
 ---
 <Base title="Privacy and cookies" description="NCExplorer website privacy and cookie policy: no cookies, no analytics, no tracking and no third-party scripts. Hosted on GitHub Pages.">
@@ -33,12 +33,12 @@ const updated = '15 December 2026';
         GitHub’s handling of this data is described in the
         <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub General Privacy Statement</a>.
       </p>
-      {sharedElsewhere.map(({ platform, external }) => (
+      {sharedElsewhere.map((shared) => (
         <p>
-          The {platform.name} installer is currently shared on {external.host.name}, not GitHub Releases. When you download
-          it, {external.host.company} receives the request, including technical information such as your IP address, as
-          described in the <a href={external.host.privacyUrl} rel="noopener">{external.host.company} Privacy Policy</a>.
-          You do not need a {external.host.company} account to download it.
+          {sharedSentence(shared)} When you download from there, {shared.host.company} receives the request, including
+          technical information such as your IP address, as described in
+          the <a href={shared.host.privacyUrl} rel="noopener">{shared.host.company} Privacy Policy</a>.
+          You do not need a {shared.host.company} account.
         </p>
       ))}
 

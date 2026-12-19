@@ -5,7 +5,7 @@ import FromSource from '../components/FromSource.astro';
 import CodeBlock from '../components/CodeBlock.astro';
 import OsDetect from '../components/OsDetect.astro';
 import Icon from '../components/Icon.astro';
-import { PLATFORMS, FORMAT_LABEL } from '../data/platforms';
+import { PLATFORMS, APP_FORMAT_LABEL, FORMAT_LABEL } from '../data/platforms';
 import { SITE } from '../data/site';
 import { url } from '../lib/url';
 import { releaseData, latestRelease, assetsFor, formatBytes, formatDate, isPreviewData } from '../lib/releases';
@@ -14,7 +14,7 @@ import { offerFor, sharedElsewhereSentence } from '../lib/downloads';
 const otherAssets = assetsFor('other');
 const anyOffer = PLATFORMS.some((p) => offerFor(p.id));
 const description = sharedElsewhereSentence
-  ? `Download NCExplorer for free — no account, no email. ${sharedElsewhereSentence} Other installers come from the project's GitHub Releases. Every installer has a SHA-256 checksum, and you can also run NCExplorer from source on macOS, Windows and Linux.`
+  ? `Download NCExplorer for free — no account, no email. ${sharedElsewhereSentence} Other installers come from the project's GitHub Releases. Every download has a SHA-256 checksum, and you can also run NCExplorer from source on macOS, Windows and Linux.`
   : "Download NCExplorer for free — no account, no email. Installers come directly from the project's GitHub Releases, with SHA-256 checksums. You can also run it from source on macOS, Windows and Linux.";
 ---
 <Base title="Download" description={description}>
@@ -35,12 +35,13 @@ const description = sharedElsewhereSentence
         const o = offerFor(p.id);
         const a = o?.assets[0];
         const host = o?.external?.host.name;
+        const standalone = o?.external?.kind === 'app';
         return (
           <div data-os-only={p.id} hidden>
             <p class="recommend__label">Your system looks like {p.name}</p>
             {o && a ? (
               <>
-                <p class="recommend__title">{p.name} · {a.format ? FORMAT_LABEL[a.format] ?? a.format : 'installer'} · {formatBytes(a.size)} · version {o.release.version}</p>
+                <p class="recommend__title">{p.name} · {standalone ? APP_FORMAT_LABEL : a.format ? FORMAT_LABEL[a.format] ?? a.format : 'installer'} · {formatBytes(a.size)} · version {o.release.version}</p>
                 {o.external?.requirements.map((r) => <p class="muted recommend__note">{r}</p>)}
                 <div class="recommend__actions">
                   <a
@@ -82,6 +83,7 @@ const description = sharedElsewhereSentence
       {PLATFORMS.map((p) => {
         const o = offerFor(p.id);
         const assets = o?.assets ?? [];
+        const standalone = o?.external?.kind === 'app';
         return (
           <section class="platform" id={p.id} data-os-row={p.id} aria-labelledby={`${p.id}-title`}>
             <div class="platform__head">
@@ -94,9 +96,9 @@ const description = sharedElsewhereSentence
 
             {o && assets.length ? (
               <>
-                {assets.map((a) => <AssetItem asset={a} release={o.release} host={o.external?.host.name} notes={o.external?.requirements} />)}
+                {assets.map((a) => <AssetItem asset={a} release={o.release} host={o.external?.host.name} notes={o.external?.requirements} standalone={standalone} />)}
                 <div class="platform__install">
-                  <h3>Install</h3>
+                  <h3>{standalone ? 'Set up and run' : 'Install'}</h3>
                   {o.external && <p class="platform__howto">{o.external.howTo}</p>}
                   {p.id === 'macos' && (
                     <ol>
@@ -110,7 +112,33 @@ const description = sharedElsewhereSentence
                       <li>If NCExplorer closes as soon as it starts, see <a href={url('/faq/#macos')}>macOS installation &amp; troubleshooting</a>.</li>
                     </ol>
                   )}
-                  {p.id === 'windows' && (
+                  {p.id === 'windows' && standalone && (
+                    <ol>
+                      <li>
+                        Install WSL. Open PowerShell as administrator, run this, then restart your computer:
+                        <CodeBlock code="wsl --install" label="Install WSL" />
+                      </li>
+                      <li>Open Ubuntu from the Start menu and choose a user name and password when it asks.</li>
+                      <li>
+                        Install CDO in that Ubuntu window:
+                        <CodeBlock code="sudo apt update && sudo apt install cdo" label="Install CDO in WSL" />
+                      </li>
+                      <li>
+                        Check that Windows can reach CDO. This should print a version number in PowerShell:
+                        <CodeBlock code="wsl cdo --version" label="Check CDO from Windows" />
+                      </li>
+                      <li>
+                        Open <code>NCExplorer.exe</code>. There is nothing to install. The file is not code-signed, so Windows may say
+                        it “protected your PC”: check the SHA-256 checksum, then choose “More info” and “Run anyway”.
+                      </li>
+                      <li>
+                        Each start takes a while, because the app unpacks itself first. A console window opens beside NCExplorer;
+                        closing it also closes NCExplorer.
+                      </li>
+                      <li>If you see “Startup Error” saying the processing engine was not found, CDO is not set up yet: repeat steps 1 to 4.</li>
+                    </ol>
+                  )}
+                  {p.id === 'windows' && !standalone && (
                     <ol>
                       <li>Run the installer. Windows may warn about an unrecognised publisher because the installer is not code-signed.</li>
                       <li>The installer sets up CDO inside WSL (Windows Subsystem for Linux). Installing WSL can require a restart; setup continues afterwards.</li>
@@ -123,7 +151,7 @@ const description = sharedElsewhereSentence
                       <li>Then install or run the downloaded file as the release notes describe.</li>
                     </ol>
                   )}
-                  <p class="small muted">Before installing, you can <a href="#verify">verify the checksum</a>.</p>
+                  <p class="small muted">Before {standalone ? 'opening the file' : 'installing'}, you can <a href="#verify">verify the checksum</a>.</p>
                 </div>
               </>
             ) : (

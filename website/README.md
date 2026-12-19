@@ -57,9 +57,10 @@ A platform with no installer, on GitHub or shared elsewhere, shows **Not yet ava
 
 ### Installers shared outside GitHub Releases
 
-`src/data/external-downloads.ts` lists installers shared elsewhere, by hand. Right now that is the macOS
-`.dmg` on Google Drive. Each entry holds the share link, file name, size, architecture, SHA-256, the date it
-was shared, and who it works for. The comment at the top of the file says how each fact was read from the
+`src/data/external-downloads.ts` lists installers shared elsewhere, by hand. Right now those are
+the macOS `.dmg` and the Windows `NCExplorer.exe`, both on Google Drive. Each entry holds the share link,
+file name, size, architecture, SHA-256, the date it was shared, who it works for, and whether it is an
+installer or the app itself (`kind`), which decides the steps the download page shows. The comment at the top of the file says how each fact was read from the
 file itself.
 
 - An entry is used **only while the latest GitHub release has no installer for that platform.** Publish a
