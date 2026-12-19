@@ -822,9 +822,6 @@ class NCExplorerOperatorGUI(QMainWindow):
     BASEMAP_CHOICES = [
         "None",
         GeoCanvas.OFFLINE_NATURAL_EARTH,
-        "Carto Light",
-        "Carto Dark",
-        "Carto Voyager",
         "Satellite (Esri)",
         "Satellite (Sentinel-2)",
         "Topographic",
@@ -3609,10 +3606,16 @@ class NCExplorerOperatorGUI(QMainWindow):
         self._show_projection(self.geo_canvas.set_projection(canvas_state.projection))
 
         combo_index = self.basemap_combo.findText(canvas_state.basemap)
-        if combo_index >= 0:
-            # Setting the combo rather than the canvas keeps the selector honest;
-            # its own handler is what calls set_basemap.
-            self.basemap_combo.setCurrentIndex(combo_index)
+        if combo_index < 0:
+            # A basemap this build no longer offers, or an MBTiles archive that
+            # is not on this machine. Leaving the selector alone would keep the
+            # basemap of whatever was open before, which the project never had.
+            logger.warning("Project basemap '%s' is not available; using none",
+                           canvas_state.basemap)
+            combo_index = self.basemap_combo.findText("None")
+        # Setting the combo rather than the canvas keeps the selector honest;
+        # its own handler is what calls set_basemap.
+        self.basemap_combo.setCurrentIndex(combo_index)
 
         # Routed through the window's own toggles so the View menu check marks
         # end up agreeing with what is drawn.

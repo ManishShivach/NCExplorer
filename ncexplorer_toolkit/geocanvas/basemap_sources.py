@@ -6,6 +6,12 @@ Every source here needs no API key and no account, so a missing or renamed one
 degrades the way the existing providers do — absent from the selector rather
 than broken in it.
 
+That rule is why there is no Carto basemap here. Carto Light, Dark and Voyager
+were offered until December 2026, when Carto began requiring a key. Its servers
+answer a request without one with HTTP 200 and a picture reading "API KEY
+REQUIRED", so nothing fails and the map is simply covered in that text. A key
+shipped inside the app could be read by anyone who downloads it.
+
 Per-day NASA GIBS imagery, bound to the loaded dataset's timestep, was built
 here and then removed. Worth knowing before rebuilding it: a single day's tiles
 carry that satellite's own orbital swath gaps and its unlit polar regions, so
@@ -27,7 +33,6 @@ STATIC_SOURCES: dict[str, tuple] = {
     "Shaded relief (Esri)": ("Esri", "WorldShadedRelief"),
     "Topographic (Esri)": ("Esri", "WorldTopoMap"),
     "National Geographic": ("Esri", "NatGeoWorldMap"),
-    "Carto Voyager": ("CartoDB", "Voyager"),
 }
 
 #: Sentinel-2 cloudless is not bundled by xyzservices, so its provider is built

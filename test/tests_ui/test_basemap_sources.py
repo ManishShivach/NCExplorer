@@ -30,13 +30,17 @@ def test_sentinel2_provider_is_built_and_keyless():
     assert "{z}" in provider["url"] and "{x}" in provider["url"]
 
 
-def test_no_new_source_needs_an_api_key():
-    """Every addition has to degrade the way the original six do."""
-    providers = [resolve(path) for path in STATIC_SOURCES.values()]
-    providers.append(sentinel2_cloudless())
-    for provider in providers:
-        assert provider is not None
-        assert not provider.requires_token()
+def test_no_source_needs_an_api_key(canvas):
+    """Everything the canvas can draw, not only the additions listed here.
+
+    A provider that starts asking for a key may still answer without one, with a
+    picture saying so, and then nothing else in the app notices.
+    """
+    for label, provider in canvas._get_basemap_providers().items():
+        if label == "None":
+            continue
+        assert provider is not None, label
+        assert not provider.requires_token(), label
 
 
 def test_every_source_carries_attribution():

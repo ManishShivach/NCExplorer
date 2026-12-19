@@ -39,6 +39,23 @@ def test_basemap_selector_intact(main_window):
     assert combo.receivers(combo.currentTextChanged) >= 1
 
 
+def test_project_with_an_unavailable_basemap_opens_on_none(main_window):
+    """Projects saved with a Carto basemap outlive the basemap itself.
+
+    The project must not inherit the basemap that happened to be selected.
+    """
+    from ncexplorer_toolkit.core.project import CanvasState
+
+    combo = main_window.basemap_combo
+    combo.setCurrentText(main_window.geo_canvas.OFFLINE_NATURAL_EARTH)
+    assert combo.currentText() != "None"
+
+    main_window._restore_canvas(CanvasState(basemap="Carto Light"))
+
+    assert combo.currentText() == "None"
+    assert main_window.geo_canvas._basemap_name == "None"
+
+
 def test_basemap_canvas_api_intact(main_window):
     for name in (
         "set_basemap",

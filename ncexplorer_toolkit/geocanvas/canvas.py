@@ -818,8 +818,6 @@ class GeoCanvas(FigureCanvas):
             # providers between versions, and one missing entry must not wipe out
             # the rest (that would make every basemap fall back to "none").
             wanted = {
-                "Carto Light": ("CartoDB", "Positron"),
-                "Carto Dark": ("CartoDB", "DarkMatter"),
                 "Satellite (Esri)": ("Esri", "WorldImagery"),
                 "Topographic": ("OpenTopoMap",),
                 "Ocean (Esri)": ("Esri", "OceanBasemap"),

@@ -86,7 +86,7 @@ file.
 - **NetCDF-aware** — multi-band navigation, time-slider playback, automatic
   variable and coordinate detection, CF calendar decoding (including `360_day`
   and `noleap`), layer extent fitting.
-- **Thirteen online basemaps plus two offline ones** — Esri and Carto layers,
+- **Ten online basemaps plus two offline ones** — Esri layers, OpenTopoMap,
   NASA composites and Sentinel-2 cloudless, a Natural Earth backdrop that needs
   no network at all, and local `.mbtiles` archives.
 - **Scientific colormaps** — matplotlib's own, plus cmocean and cmcrameri when
@@ -418,12 +418,11 @@ Cartopy on Qt, with the whole map surface built rather than borrowed:
 
 ### Basemaps
 
-Thirteen keyless online sources — Carto Light, Dark and Voyager; Esri Satellite,
-Topographic, Terrain, Shaded relief, National Geographic and Ocean; OpenTopoMap;
-Sentinel-2 cloudless; NASA Blue Marble and NASA Night Lights — selected from the
-toolbar. None needs an account or an API key, and a provider that a given
-`xyzservices` release has renamed or dropped simply goes missing from the
-selector rather than breaking it.
+Ten keyless online sources — Esri Satellite, Topographic, Terrain, Shaded relief,
+National Geographic and Ocean; OpenTopoMap; Sentinel-2 cloudless; NASA Blue
+Marble and NASA Night Lights — selected from the toolbar. None needs an account
+or an API key, and a provider that a given `xyzservices` release has renamed or
+dropped simply goes missing from the selector rather than breaking it.
 
 Two work with no internet at all, and
 [`geocanvas/offline_basemap.py`](ncexplorer_toolkit/geocanvas/offline_basemap.py)
